@@ -12,6 +12,11 @@ create table if not exists public.community_contributions (
 
 alter table public.community_contributions enable row level security;
 
+-- Seed one default neighborhood challenge if no communities exist yet.
+insert into public.communities (name, challenge)
+select 'Neighbourhood Clean Air Circle', 'Metro & cleaner-commute week'
+where not exists (select 1 from public.communities);
+
 create or replace function public.community_stats(p_community_id uuid default null)
 returns jsonb
 language sql
@@ -20,10 +25,35 @@ security definer
 set search_path = public, pg_temp
 as $$
   select jsonb_build_object(
+    'id', c.id,
     'name', c.name,
     'challenge', c.challenge,
     'participant_count', (select count(*) from public.community_members cm where cm.community_id = c.id),
-    'co2_saved_kg', coalesce((select sum(cc.co2_saved_kg) from public.community_contributions cc where cc.community_id = c.id), 0)
+    'action_count', (select count(*) from public.community_contributions cc where cc.community_id = c.id),
+    'co2_saved_kg', coalesce((select sum(cc.co2_saved_kg) from public.community_contributions cc where cc.community_id = c.id), 0),
+    'joined', case
+      when auth.uid() is null then false
+      else exists (
+        select 1
+        from public.community_members cm
+        join public.households h on h.id = cm.household_id
+        where cm.community_id = c.id and h.owner_id = auth.uid()
+      )
+    end,
+    'today_contributed_actions', case
+      when auth.uid() is null then '[]'::jsonb
+      else coalesce(
+        (
+          select jsonb_agg(cc.action_id)
+          from public.community_contributions cc
+          join public.households h on h.id = cc.household_id
+          where cc.community_id = c.id
+            and h.owner_id = auth.uid()
+            and cc.action_date = (now() at time zone 'UTC')::date
+        ),
+        '[]'::jsonb
+      )
+    end
   )
   from public.communities c
   where p_community_id is null or c.id = p_community_id
@@ -62,6 +92,7 @@ declare
   v_household_id uuid;
   v_action_co2 numeric;
   v_today date := (now() at time zone 'UTC')::date;
+  v_row_count integer := 0;
   v_stats jsonb;
 begin
   if auth.uid() is null then raise exception 'Sign in is required.' using errcode = '28000'; end if;
@@ -80,8 +111,9 @@ begin
   insert into public.community_contributions (community_id, household_id, action_id, action_date, co2_saved_kg)
   values (p_community_id, v_household_id, p_action_id, v_today, v_action_co2)
   on conflict (community_id, household_id, action_id, action_date) do nothing;
+  get diagnostics v_row_count = row_count;
   v_stats := public.community_stats(p_community_id);
-  return jsonb_build_object('recorded', true, 'stats', v_stats);
+  return jsonb_build_object('recorded', v_row_count > 0, 'duplicate', v_row_count = 0, 'stats', v_stats);
 end;
 $$;
 

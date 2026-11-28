@@ -75,12 +75,32 @@ export interface CompletedAction {
   actionId: string;
   completedAt: string;
   impact: ImpactNumbers;
+  persisted?: "supabase" | "memory";
+  duplicate?: boolean;
+}
+
+export interface ActionHistoryEntry {
+  id: string;
+  actionId: string;
+  completedAt: string;
+  exposureSaved: number | null;
+  co2SavedKg: number | null;
+}
+
+export interface AuthUser {
+  id: string;
+  email: string;
 }
 
 export interface CommunityStats {
+  id?: string | null;
   name: string;
   challenge: string;
   participantCount: number | null;
+  actionCount?: number | null;
   co2SavedKg: number | null;
+  joined?: boolean;
+  contributedActionIds?: string[];
   source: "live" | "demo" | "unavailable";
+  message?: string;
 }
