@@ -18,11 +18,49 @@ export function aqiCategory(value: number | null): string {
 }
 
 function unavailable(): AirQualityData {
-  return { aqi: null, category: "Unavailable", pm2_5: null, pm10: null, sourceStatus: "unavailable", observedAt: null, forecast: { points: [] } };
+  return {
+    aqi: null,
+    category: "Unavailable",
+    pm2_5: null,
+    pm10: null,
+    temperatureC: null,
+    humidityPercent: null,
+    windSpeedKmh: null,
+    sourceStatus: "unavailable",
+    observedAt: null,
+    forecast: { points: [] },
+  };
 }
 
 function unavailableTrends(): AirTrendData {
   return { sourceStatus: "unavailable", currentTime: null, points: [], past24h: [], next48h: [] };
+}
+
+async function fetchOpenMeteoWeather(
+  latitude: number,
+  longitude: number
+): Promise<{ temperatureC: number | null; humidityPercent: number | null; windSpeedKmh: number | null }> {
+  try {
+    const weatherUrl = new URL("https://api.open-meteo.com/v1/forecast");
+    weatherUrl.search = new URLSearchParams({
+      latitude: String(latitude),
+      longitude: String(longitude),
+      current: "temperature_2m,relative_humidity_2m,wind_speed_10m",
+      timezone: "auto",
+    }).toString();
+    const res = await fetch(weatherUrl, { next: { revalidate: 900 }, signal: AbortSignal.timeout(5000) });
+    if (!res.ok) return { temperatureC: null, humidityPercent: null, windSpeedKmh: null };
+    const raw = (await res.json()) as {
+      current?: { temperature_2m?: number; relative_humidity_2m?: number; wind_speed_10m?: number };
+    };
+    return {
+      temperatureC: finiteOrNull(raw.current?.temperature_2m),
+      humidityPercent: finiteOrNull(raw.current?.relative_humidity_2m),
+      windSpeedKmh: finiteOrNull(raw.current?.wind_speed_10m),
+    };
+  } catch {
+    return { temperatureC: null, humidityPercent: null, windSpeedKmh: null };
+  }
 }
 
 export async function getAirQuality(latitude: number, longitude: number): Promise<AirQualityData> {
@@ -31,20 +69,40 @@ export async function getAirQuality(latitude: number, longitude: number): Promis
   if (cached && Date.now() - cached.at < CACHE_MS) return { ...cached.value, sourceStatus: "cached" };
   try {
     const url = new URL("https://air-quality-api.open-meteo.com/v1/air-quality");
-    url.search = new URLSearchParams({ latitude: String(latitude), longitude: String(longitude), current: "us_aqi,pm2_5,pm10", hourly: "pm2_5,us_aqi", forecast_hours: "24", timezone: "auto" }).toString();
-    const response = await fetch(url, { next: { revalidate: 900 }, signal: AbortSignal.timeout(8000) });
+    url.search = new URLSearchParams({
+      latitude: String(latitude),
+      longitude: String(longitude),
+      current: "us_aqi,pm2_5,pm10",
+      hourly: "pm2_5,us_aqi",
+      forecast_hours: "24",
+      timezone: "auto",
+    }).toString();
+    const [response, weather] = await Promise.all([
+      fetch(url, { next: { revalidate: 900 }, signal: AbortSignal.timeout(8000) }),
+      fetchOpenMeteoWeather(latitude, longitude),
+    ]);
     if (!response.ok) throw new Error(`Open-Meteo returned ${response.status}`);
-    const raw = await response.json() as {
+    const raw = (await response.json()) as {
       current?: { time?: string; us_aqi?: number; pm2_5?: number; pm10?: number };
       hourly?: { time?: string[]; pm2_5?: (number | null)[] };
     };
     const current = raw.current;
     if (!current || !Number.isFinite(current.us_aqi)) throw new Error("AQI missing from response");
-    const points: ForecastPoint[] = (raw.hourly?.time ?? []).slice(0, 24).map((time, index) => ({ time, pm2_5: finiteOrNull(raw.hourly?.pm2_5?.[index]) }));
+    const points: ForecastPoint[] = (raw.hourly?.time ?? []).slice(0, 24).map((time, index) => ({
+      time,
+      pm2_5: finiteOrNull(raw.hourly?.pm2_5?.[index]),
+    }));
     const value: AirQualityData = {
-      aqi: finiteOrNull(current.us_aqi), category: aqiCategory(finiteOrNull(current.us_aqi)),
-      pm2_5: finiteOrNull(current.pm2_5), pm10: finiteOrNull(current.pm10), sourceStatus: "live",
-      observedAt: current.time ?? null, forecast: { points },
+      aqi: finiteOrNull(current.us_aqi),
+      category: aqiCategory(finiteOrNull(current.us_aqi)),
+      pm2_5: finiteOrNull(current.pm2_5),
+      pm10: finiteOrNull(current.pm10),
+      temperatureC: weather.temperatureC,
+      humidityPercent: weather.humidityPercent,
+      windSpeedKmh: weather.windSpeedKmh,
+      sourceStatus: "live",
+      observedAt: current.time ?? null,
+      forecast: { points },
     };
     cache.set(key, { at: Date.now(), value });
     return value;

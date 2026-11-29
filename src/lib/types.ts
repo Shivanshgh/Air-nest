@@ -44,6 +44,9 @@ export interface AirQualityData {
   category: string;
   pm2_5: number | null;
   pm10: number | null;
+  temperatureC?: number | null;
+  humidityPercent?: number | null;
+  windSpeedKmh?: number | null;
   sourceStatus: AQISourceStatus;
   observedAt: string | null;
   forecast: ForecastData;

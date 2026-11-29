@@ -3,6 +3,7 @@
 import "leaflet/dist/leaflet.css";
 import L from "leaflet";
 import { useEffect, useRef, useState } from "react";
+import { CheckCircle2, LocateFixed, Map as MapIcon } from "lucide-react";
 import { AQI_BANDS, getAqiBand } from "@/lib/aq-bands";
 import type { AirQualityData, ComparedCity, Language } from "@/lib/types";
 import type { CityAqEntry } from "@/components/CityComparison";
@@ -17,7 +18,7 @@ type ClickedPointState = {
 
 const copy = {
   en: {
-    eyebrow: "INTERACTIVE AIR QUALITY MAP",
+    eyebrow: "Interactive air quality map",
     title: "Explore readings on the map",
     subtitle: "Colored by US AQI band. Click any marker for details, or click anywhere on the map to check live AQI.",
     activeCity: "Active city",
@@ -26,7 +27,7 @@ const copy = {
     loadingPoint: "Checking Open-Meteo AQI at clicked coordinates…",
     unavailable: "AQI unavailable at this point",
     useLocation: "Use this location",
-    fitView: "Center on markers",
+    fitView: "Center markers",
     bandUnknown: "Unavailable",
     pm25Prefix: "PM₂.₅:",
     aqiPrefix: "US AQI:",
@@ -53,25 +54,25 @@ const copy = {
 function createPopupElement(title: string, badge: string, aqiLine: string, pm25Line: string): HTMLElement {
   const wrap = document.createElement("div");
   wrap.style.minWidth = "160px";
-  wrap.style.fontFamily = "var(--sans), Arial, sans-serif";
+  wrap.style.fontFamily = "var(--sans), system-ui, sans-serif";
 
   const heading = document.createElement("strong");
   heading.textContent = title;
   heading.style.display = "block";
   heading.style.fontSize = "12px";
-  heading.style.color = "#202c2a";
+  heading.style.color = "#1a2421";
 
   const sub = document.createElement("div");
   sub.textContent = badge;
   sub.style.fontSize = "10px";
-  sub.style.color = "#5c6f67";
+  sub.style.color = "#527d6e";
   sub.style.margin = "2px 0 6px";
 
   const row1 = document.createElement("div");
   row1.textContent = aqiLine;
   row1.style.fontSize = "11px";
   row1.style.fontWeight = "700";
-  row1.style.color = "#25312e";
+  row1.style.color = "#1a2421";
 
   const row2 = document.createElement("div");
   row2.textContent = pm25Line;
@@ -106,7 +107,6 @@ export default function AirQualityMap({
   const clickAbortRef = useRef<AbortController | null>(null);
   const [clickedPoint, setClickedPoint] = useState<ClickedPointState | null>(null);
 
-  // Initialize Leaflet map once on client
   useEffect(() => {
     const el = mapElRef.current;
     if (!el || mapInstanceRef.current) return;
@@ -168,7 +168,6 @@ export default function AirQualityMap({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Sync city markers (active + compared cities)
   useEffect(() => {
     const map = mapInstanceRef.current;
     const layer = markerLayerRef.current;
@@ -241,7 +240,6 @@ export default function AirQualityMap({
     }
   }, [activeLocation, activeAq, comparedCities, comparedData, language, t.activeCity, t.aqiPrefix, t.bandUnknown, t.comparedCity, t.pm25Prefix]);
 
-  // Sync clicked point marker
   useEffect(() => {
     const layer = clickLayerRef.current;
     if (!layer) return;
@@ -251,11 +249,11 @@ export default function AirQualityMap({
     const aqi = clickedPoint.data?.aqi ?? null;
     const pm25 = clickedPoint.data?.pm2_5 ?? null;
     const band = getAqiBand(aqi);
-    const color = clickedPoint.loading ? "#4b8175" : band?.color ?? "#7e8b87";
+    const color = clickedPoint.loading ? "#1f4d3f" : band?.color ?? "#7e8b87";
 
     const marker = L.circleMarker([clickedPoint.latitude, clickedPoint.longitude], {
       radius: 9,
-      color: "#202c2a",
+      color: "#1a2421",
       weight: 2,
       dashArray: "3 2",
       fillColor: color,
@@ -299,31 +297,34 @@ export default function AirQualityMap({
   const clickedBand = clickedPoint?.data?.aqi != null ? getAqiBand(clickedPoint.data.aqi) : null;
 
   return (
-    <section aria-label={t.eyebrow} className="mt-4 rounded-xl border border-[#e7ece8] bg-white p-4 sm:p-5">
-      <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#eff2ef] pb-4">
+    <section aria-label={t.eyebrow} className="rounded-2xl border border-[#e4eae5] bg-white p-5 shadow-2xs sm:p-6">
+      <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#edf2ee] pb-4">
         <div>
-          <div className="text-[9px] font-bold tracking-[1.28px] text-[#9aa8a1]">{t.eyebrow}</div>
-          <h2 className="mt-1 font-[family-name:var(--display)] text-[18px] font-bold tracking-tight text-[#25312e]">
+          <div className="flex items-center gap-1.5 text-[11px] font-semibold tracking-wide text-[#527d6e]">
+            <MapIcon className="h-3.5 w-3.5" aria-hidden="true" />
+            {t.eyebrow}
+          </div>
+          <h2 className="mt-1 font-[family-name:var(--display)] text-[18px] font-bold tracking-tight text-[#1a2421]">
             {t.title}
           </h2>
-          <p className="mt-1 text-[11px] text-[#7e8b85]">{t.subtitle}</p>
+          <p className="mt-1 text-[13px] text-[#64746e]">{t.subtitle}</p>
         </div>
         <button
           type="button"
           onClick={recenterMap}
-          className="min-h-[36px] shrink-0 whitespace-nowrap rounded-lg border border-[#dce6df] bg-[#f6f9f7] px-3 py-1.5 text-[11px] font-semibold text-[#2a665a] hover:bg-[#eaf2ee]"
+          className="inline-flex min-h-[40px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-[#dbe4dd] bg-[#f7f9f7] px-3.5 py-2 text-[12px] font-semibold text-[#1f4d3f] transition-colors hover:bg-[#eef4f0]"
         >
-          ◎ {t.fitView}
+          <LocateFixed className="h-3.5 w-3.5" aria-hidden="true" />
+          {t.fitView}
         </button>
       </div>
 
       <div
         ref={mapElRef}
-        className="mt-4 h-[320px] w-full overflow-hidden rounded-lg border border-[#dfe6e1] sm:h-[380px]"
+        className="mt-4 h-[320px] w-full overflow-hidden rounded-xl border border-[#dfe6e0] sm:h-[390px]"
       />
 
-      {/* AQI band legend */}
-      <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[10px] text-[#5c6b64]">
+      <div className="mt-3.5 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[11px] text-[#52625c]">
         {AQI_BANDS.map((band) => (
           <span key={band.id} className="inline-flex items-center gap-1.5">
             <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: band.color }} aria-hidden="true" />
@@ -332,25 +333,24 @@ export default function AirQualityMap({
         ))}
       </div>
 
-      {/* Clicked coordinate readout */}
-      <div className="mt-3 rounded-lg border border-[#edf1ed] bg-[#f8faf8] p-3">
+      <div className="mt-3.5 rounded-xl border border-[#eaece9] bg-[#f7f9f7] p-3.5">
         {!clickedPoint ? (
-          <p className="text-[11px] text-[#7e8b85]">{t.clickHint}</p>
+          <p className="text-[12px] text-[#64746e]">{t.clickHint}</p>
         ) : clickedPoint.loading ? (
-          <p className="text-[11px] font-medium text-[#4b665d]">{t.loadingPoint}</p>
+          <p className="text-[12px] font-medium text-[#1f4d3f]">{t.loadingPoint}</p>
         ) : clickedPoint.error || clickedPoint.data?.aqi == null ? (
-          <p className="text-[11px] text-[#98634f]">
+          <p className="text-[12px] text-[#8d4935]">
             {clickedPoint.latitude.toFixed(2)}, {clickedPoint.longitude.toFixed(2)} — {t.unavailable}
           </p>
         ) : (
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="text-[11px] text-[#25312e]">
-              <strong className="font-semibold">
+            <div className="text-[12px] text-[#1a2421]">
+              <strong className="font-semibold tabular-nums">
                 {clickedPoint.latitude.toFixed(2)}, {clickedPoint.longitude.toFixed(2)}
               </strong>{" "}
               <span className="tabular-nums">
                 · {t.aqiPrefix}{" "}
-                <strong style={{ color: clickedBand?.color ?? "#202c2a" }}>
+                <strong style={{ color: clickedBand?.color ?? "#1a2421" }}>
                   {Math.round(clickedPoint.data.aqi)}
                 </strong>{" "}
                 {clickedBand ? `(${clickedBand.label[language]})` : ""} · {t.pm25Prefix}{" "}
@@ -368,8 +368,9 @@ export default function AirQualityMap({
                   longitude: clickedPoint.longitude,
                 })
               }
-              className="min-h-[36px] whitespace-nowrap rounded-lg border border-[#cde0d5] bg-[#eaf2ee] px-3 py-1.5 text-[11px] font-semibold text-[#286357] hover:bg-[#dcebe3]"
+              className="inline-flex min-h-[38px] items-center gap-1.5 whitespace-nowrap rounded-xl border border-[#cbe0d4] bg-[#ebf3ee] px-3.5 py-1.5 text-[12px] font-semibold text-[#1f4d3f] hover:bg-[#deece4]"
             >
+              <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
               {t.useLocation}
             </button>
           </div>

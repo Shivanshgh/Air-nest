@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent } from "react";
+import { ArrowLeftRight, Loader2, Plus, RefreshCw, Search, Trash2, TrendingDown, TrendingUp } from "lucide-react";
 import { getAqiBand } from "@/lib/aq-bands";
 import type { AirQualityData, ComparedCity, GeoLocationResult, Language } from "@/lib/types";
 
@@ -9,7 +10,7 @@ const MAX_CITIES = 3;
 
 const copy = {
   en: {
-    eyebrow: "SIDE-BY-SIDE COMPARISON",
+    eyebrow: "Side-by-side comparison",
     title: "Compare up to 3 cities",
     subtitle: "Live Open-Meteo readings fetched in parallel so you can compare outdoor air right now.",
     searchLabel: "Add a city to compare",
@@ -223,7 +224,6 @@ export function CityComparison({
     }
   }
 
-  // Determine best/worst AQI among cities with valid numeric AQI
   const { minAqi, maxAqi, hasRank } = useMemo(() => {
     const validAqis: number[] = [];
     for (const c of comparedCities) {
@@ -241,40 +241,42 @@ export function CityComparison({
   }, [comparedCities, comparedData]);
 
   return (
-    <section aria-label={t.eyebrow} className="rounded-xl border border-[#e7ece8] bg-white p-4 sm:p-5">
-      <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#eff2ef] pb-4">
+    <section aria-label={t.eyebrow} className="rounded-2xl border border-[#e4eae5] bg-white p-5 shadow-2xs sm:p-6">
+      <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#edf2ee] pb-4">
         <div>
-          <div className="text-[9px] font-bold tracking-[1.28px] text-[#9aa8a1]">{t.eyebrow}</div>
-          <h2 className="mt-1 font-[family-name:var(--display)] text-[18px] font-bold tracking-tight text-[#25312e]">
+          <div className="flex items-center gap-1.5 text-[11px] font-semibold tracking-wide text-[#527d6e]">
+            <ArrowLeftRight className="h-3.5 w-3.5" aria-hidden="true" />
+            {t.eyebrow}
+          </div>
+          <h2 className="mt-1 font-[family-name:var(--display)] text-[18px] font-bold tracking-tight text-[#1a2421]">
             {t.title}
           </h2>
-          <p className="mt-1 text-[11px] text-[#7e8b85]">{t.subtitle}</p>
+          <p className="mt-1 text-[13px] text-[#64746e]">{t.subtitle}</p>
         </div>
-        <div className="flex items-center gap-2">
-          <span className="text-[11px] font-semibold tabular-nums text-[#4b665d]">
+        <div className="flex items-center gap-3">
+          <span className="text-[12px] font-semibold tabular-nums text-[#465c53]">
             {comparedCities.length}/{MAX_CITIES} {t.slotsUsed}
           </span>
           {comparedCities.length > 0 && (
             <button
               type="button"
               onClick={onRefreshAll}
-              className="min-h-[36px] rounded-lg border border-[#dce6df] bg-[#f6f9f7] px-3 py-1.5 text-[11px] font-semibold text-[#2a665a] hover:bg-[#eaf2ee]"
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-[#dbe4dd] bg-[#f7f9f7] px-3.5 py-2 text-[12px] font-semibold text-[#1f4d3f] transition-colors hover:bg-[#eef4f0]"
             >
-              ↻ {t.refreshAll}
+              <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+              {t.refreshAll}
             </button>
           )}
         </div>
       </div>
 
-      <div className="mt-4 flex flex-col gap-2 sm:flex-row sm:items-start" ref={boxRef}>
+      <div className="mt-4 flex flex-col gap-2.5 sm:flex-row sm:items-start" ref={boxRef}>
         <div className="relative flex-1">
           <label htmlFor="compare-city-search" className="sr-only">
             {t.searchLabel}
           </label>
           <div className="relative flex items-center">
-            <span aria-hidden="true" className="pointer-events-none absolute left-3 text-[15px] text-[#83938a]">
-              ⌕
-            </span>
+            <Search className="pointer-events-none absolute left-3.5 h-4 w-4 text-[#73827c]" aria-hidden="true" />
             <input
               id="compare-city-search"
               type="search"
@@ -284,14 +286,19 @@ export function CityComparison({
               onKeyDown={onInputKeyDown}
               placeholder={atLimit ? t.limitReached : t.searchPlaceholder}
               aria-label={t.searchLabel}
-              className="h-11 w-full rounded-lg border border-[#dfe6e1] bg-[#f8faf8] pl-9 pr-3 text-[12px] text-[#202c2a] placeholder:text-[#8c9992] focus:border-[#3a8274] focus:bg-white focus:outline-none disabled:cursor-not-allowed disabled:bg-[#f2f4f2] disabled:text-[#8b9690]"
+              className="h-11 w-full rounded-xl border border-[#dfe6e0] bg-[#f7f9f7] pl-10 pr-3 text-[13px] text-[#1a2421] placeholder:text-[#7e8c86] focus:border-[#1f4d3f] focus:bg-white focus:outline-none disabled:cursor-not-allowed disabled:bg-[#f1f3f1] disabled:text-[#7e8c86]"
             />
           </div>
 
-          {searching && <p className="mt-1.5 text-[10px] text-[#7e8b87]">{t.searching}</p>}
-          {!searching && searchError && <p className="mt-1.5 text-[10px] text-[#89958f]">{searchError}</p>}
+          {searching && (
+            <p className="mt-2 flex items-center gap-1.5 text-[11px] text-[#64746e]">
+              <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
+              {t.searching}
+            </p>
+          )}
+          {!searching && searchError && <p className="mt-2 text-[11px] text-[#73807a]">{searchError}</p>}
           {duplicateNote && (
-            <p role="status" className="mt-1.5 text-[10px] text-[#98634f]">
+            <p role="status" className="mt-2 text-[11px] font-medium text-[#8d4935]">
               {duplicateNote}
             </p>
           )}
@@ -300,7 +307,7 @@ export function CityComparison({
             <ul
               role="listbox"
               aria-label={t.searchLabel}
-              className="mt-1.5 max-h-56 divide-y divide-[#eff2ef] overflow-y-auto rounded-lg border border-[#dfe6e1] bg-white shadow-md"
+              className="mt-2 max-h-56 divide-y divide-[#eff3f0] overflow-y-auto rounded-xl border border-[#dfe6e0] bg-white shadow-lg"
             >
               {results.map((item, idx) => {
                 const fullLabel = [item.name, item.admin1, item.country].filter(Boolean).join(", ");
@@ -311,12 +318,12 @@ export function CityComparison({
                       role="option"
                       aria-selected={idx === activeIndex}
                       onClick={() => addLocationItem(fullLabel, item.latitude, item.longitude)}
-                      className={`flex min-h-[44px] w-full flex-col justify-center px-3 py-2 text-left transition-colors ${
-                        idx === activeIndex ? "bg-[#eaf2ee]" : "hover:bg-[#f6f8f5]"
+                      className={`flex min-h-[44px] w-full flex-col justify-center px-3.5 py-2 text-left transition-colors ${
+                        idx === activeIndex ? "bg-[#eef5f1]" : "hover:bg-[#f7f9f7]"
                       }`}
                     >
-                      <span className="text-[12px] font-semibold text-[#25312e]">{item.name}</span>
-                      <span className="text-[10px] text-[#7e8b87]">
+                      <span className="text-[13px] font-semibold text-[#1a2421]">{item.name}</span>
+                      <span className="text-[11px] text-[#64746e]">
                         {[item.admin1, item.country].filter(Boolean).join(", ") ||
                           `${item.latitude.toFixed(2)}, ${item.longitude.toFixed(2)}`}
                       </span>
@@ -332,22 +339,23 @@ export function CityComparison({
           <button
             type="button"
             onClick={() => addLocationItem(activeLocation.city, activeLocation.latitude, activeLocation.longitude)}
-            className="min-h-[44px] shrink-0 whitespace-nowrap rounded-lg border border-[#d6e4dc] bg-[#f1f6f3] px-3.5 py-2 text-[11px] font-semibold text-[#2a665a] hover:bg-[#e7f0eb]"
+            className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-[#d6e3dc] bg-[#eff5f1] px-4 py-2 text-[12px] font-semibold text-[#1f4d3f] transition-colors hover:bg-[#e3eee8]"
           >
-            + {t.addCurrent}
+            <Plus className="h-4 w-4" aria-hidden="true" />
+            {t.addCurrent}
           </button>
         )}
       </div>
 
       {comparedCities.length === 0 ? (
-        <div className="mt-4 rounded-lg border border-dashed border-[#dfe7e1] bg-[#fafbf9] p-5 text-center">
-          <strong className="block text-[12px] text-[#25312e]">{t.emptyTitle}</strong>
-          <p className="mt-1 text-[10px] text-[#7e8b85]">{t.emptyDesc}</p>
+        <div className="mt-5 rounded-xl border border-dashed border-[#d9e2dc] bg-[#fafbfa] p-6 text-center">
+          <strong className="block font-[family-name:var(--display)] text-[14px] text-[#1a2421]">{t.emptyTitle}</strong>
+          <p className="mt-1 text-[12px] text-[#64746e]">{t.emptyDesc}</p>
         </div>
       ) : (
         <>
           {/* Mobile: stacked cards */}
-          <div className="mt-4 grid grid-cols-1 gap-3 md:hidden">
+          <div className="mt-5 grid grid-cols-1 gap-3 md:hidden">
             {comparedCities.map((city) => {
               const entry = comparedData[city.id];
               const isLoading = !entry || entry.loading;
@@ -361,23 +369,27 @@ export function CityComparison({
                 Math.abs(city.longitude - activeLocation.longitude) < 0.02;
 
               return (
-                <article key={city.id} className="rounded-lg border border-[#e7ece8] bg-[#fafbfa] p-4">
+                <article key={city.id} className="rounded-xl border border-[#e4eae5] bg-[#fafbfa] p-4">
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
-                      <h3 className="truncate font-[family-name:var(--display)] text-[14px] font-bold text-[#202c2a]">
+                      <h3 className="truncate font-[family-name:var(--display)] text-[15px] font-bold text-[#1a2421]">
                         {city.city}
                       </h3>
-                      <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[10px] text-[#7e8b87]">
-                        {isActive && <span className="font-semibold text-[#2a665a]">{t.activeBadge}</span>}
+                      <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-[#64746e]">
+                        {isActive && <span className="font-semibold text-[#1f4d3f]">{t.activeBadge}</span>}
                         {isActive && data && <span aria-hidden="true">·</span>}
                         {data && !isUnavailable && (
                           <span>{data.sourceStatus === "cached" ? t.cached : t.live}</span>
                         )}
                         {isBest && (
-                          <span className="font-bold text-[#2d7a5e]">· ★ {t.bestNow}</span>
+                          <span className="inline-flex items-center gap-1 font-semibold text-[#1f4d3f]">
+                            · <TrendingDown className="h-3 w-3" aria-hidden="true" /> {t.bestNow}
+                          </span>
                         )}
                         {isWorst && (
-                          <span className="font-bold text-[#b43731]">· ▲ {t.worstNow}</span>
+                          <span className="inline-flex items-center gap-1 font-semibold text-[#b43731]">
+                            · <TrendingUp className="h-3 w-3" aria-hidden="true" /> {t.worstNow}
+                          </span>
                         )}
                       </div>
                     </div>
@@ -385,55 +397,51 @@ export function CityComparison({
                       type="button"
                       onClick={() => onRemoveCity(city.id)}
                       aria-label={`${t.remove} ${city.city}`}
-                      className="min-h-[40px] min-w-[40px] rounded-md border border-[#e4eae5] bg-white px-2.5 text-[11px] font-medium text-[#6f7d77] hover:text-[#202c2a]"
+                      className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border border-[#e2e8e3] bg-white px-3 text-[12px] font-medium text-[#5c6c65] hover:text-[#1a2421]"
                     >
-                      {t.remove}
+                      <Trash2 className="h-4 w-4" aria-hidden="true" />
                     </button>
                   </div>
 
                   {isLoading ? (
-                    <p className="mt-3 text-[11px] text-[#7e8b87]">{t.loading}</p>
+                    <div className="mt-3 h-14 animate-pulse rounded-lg bg-[#edf1ee]" />
                   ) : isUnavailable ? (
-                    <div className="mt-3 flex items-center justify-between gap-2 rounded-md border border-[#f0ded6] bg-[#fff7f4] px-3 py-2 text-[11px] text-[#98634f]">
+                    <div className="mt-3 flex items-center justify-between gap-2 rounded-xl border border-[#f0d9cf] bg-[#fdf6f3] px-3.5 py-2.5 text-[12px] text-[#8d4935]">
                       <span>{t.unavailable}</span>
                       <button
                         type="button"
                         onClick={() => onRetryCity(city)}
-                        className="min-h-[36px] rounded border border-[#e8d2c8] bg-white px-2.5 py-1 text-[10px] font-semibold text-[#94634f]"
+                        className="min-h-[36px] rounded-lg border border-[#e8cdc1] bg-white px-3 py-1 text-[11px] font-semibold text-[#8d4935]"
                       >
                         {t.retry}
                       </button>
                     </div>
                   ) : (
-                    <div className="mt-3 grid grid-cols-3 gap-2 border-t border-[#ebf0ec] pt-3">
+                    <div className="mt-3 grid grid-cols-3 gap-2 border-t border-[#e8eeea] pt-3">
                       <div>
-                        <span className="block text-[9px] text-[#7e8b87]">US AQI</span>
-                        <strong className="mt-0.5 block font-[family-name:var(--display)] text-[20px] font-bold tabular-nums text-[#202c2a]">
+                        <span className="block text-[11px] text-[#64746e]">US AQI</span>
+                        <strong className="mt-0.5 block font-[family-name:var(--display)] text-[22px] font-bold tabular-nums text-[#1a2421]">
                           {data?.aqi != null ? Math.round(data.aqi) : "—"}
                         </strong>
                         {band && (
-                          <span
-                            className="mt-0.5 inline-flex items-center gap-1 text-[10px] font-semibold"
-                            style={{ color: band.color }}
-                          >
-                            <span className="h-2 w-2 rounded-full" style={{ backgroundColor: band.color }} aria-hidden="true" />
+                          <span className="mt-0.5 block text-[11px] font-semibold" style={{ color: band.color }}>
                             {band.label[language]}
                           </span>
                         )}
                       </div>
                       <div>
-                        <span className="block text-[9px] text-[#7e8b87]">PM₂.₅</span>
-                        <strong className="mt-0.5 block font-[family-name:var(--display)] text-[17px] font-bold tabular-nums text-[#202c2a]">
-                          {data?.pm2_5 != null ? `${data.pm2_5.toFixed(1)}` : "—"}
+                        <span className="block text-[11px] text-[#64746e]">PM₂.₅</span>
+                        <strong className="mt-0.5 block font-[family-name:var(--display)] text-[18px] font-bold tabular-nums text-[#1a2421]">
+                          {data?.pm2_5 != null ? data.pm2_5.toFixed(1) : "—"}
                         </strong>
-                        <span className="text-[9px] text-[#8b9690]">µg/m³</span>
+                        <span className="text-[11px] text-[#73827c]">µg/m³</span>
                       </div>
                       <div>
-                        <span className="block text-[9px] text-[#7e8b87]">PM₁₀</span>
-                        <strong className="mt-0.5 block font-[family-name:var(--display)] text-[17px] font-bold tabular-nums text-[#202c2a]">
-                          {data?.pm10 != null ? `${data.pm10.toFixed(1)}` : "—"}
+                        <span className="block text-[11px] text-[#64746e]">PM₁₀</span>
+                        <strong className="mt-0.5 block font-[family-name:var(--display)] text-[18px] font-bold tabular-nums text-[#1a2421]">
+                          {data?.pm10 != null ? data.pm10.toFixed(1) : "—"}
                         </strong>
-                        <span className="text-[9px] text-[#8b9690]">µg/m³</span>
+                        <span className="text-[11px] text-[#73827c]">µg/m³</span>
                       </div>
                     </div>
                   )}
@@ -443,19 +451,19 @@ export function CityComparison({
           </div>
 
           {/* Desktop: comparison table */}
-          <div className="mt-4 hidden overflow-x-auto md:block">
-            <table className="w-full border-collapse text-left text-[12px]">
+          <div className="mt-5 hidden overflow-x-auto md:block">
+            <table className="w-full border-collapse text-left text-[13px]">
               <thead>
-                <tr className="border-b border-[#e7ece8] text-[10px] font-bold uppercase tracking-wider text-[#89958f]">
-                  <th className="py-2.5 pr-3">{t.colCity}</th>
-                  <th className="px-3 py-2.5">{t.colAqi}</th>
-                  <th className="px-3 py-2.5 text-right">{t.colPm25}</th>
-                  <th className="px-3 py-2.5 text-right">{t.colPm10}</th>
-                  <th className="px-3 py-2.5">{t.colStatus}</th>
-                  <th className="py-2.5 pl-3 text-right">{t.colActions}</th>
+                <tr className="border-b border-[#e4eae5] text-[11px] font-semibold uppercase tracking-wider text-[#64746e]">
+                  <th className="py-3 pr-3">{t.colCity}</th>
+                  <th className="px-3 py-3">{t.colAqi}</th>
+                  <th className="px-3 py-3 text-right">{t.colPm25}</th>
+                  <th className="px-3 py-3 text-right">{t.colPm10}</th>
+                  <th className="px-3 py-3">{t.colStatus}</th>
+                  <th className="py-3 pl-3 text-right">{t.colActions}</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#eff2ef]">
+              <tbody className="divide-y divide-[#edf2ee]">
                 {comparedCities.map((city) => {
                   const entry = comparedData[city.id];
                   const isLoading = !entry || entry.loading;
@@ -470,70 +478,65 @@ export function CityComparison({
                     Math.abs(city.longitude - activeLocation.longitude) < 0.02;
 
                   return (
-                    <tr key={city.id} className="hover:bg-[#fafcfa]">
-                      <td className="py-3 pr-3">
-                        <div className="font-semibold text-[#202c2a]">{city.city}</div>
-                        <div className="mt-0.5 text-[10px] text-[#7e8b87]">
-                          {isActive ? `${t.activeBadge}` : `${city.latitude.toFixed(2)}, ${city.longitude.toFixed(2)}`}
+                    <tr key={city.id} className="transition-colors hover:bg-[#f9fbf9]">
+                      <td className="py-3.5 pr-3">
+                        <div className="font-semibold text-[#1a2421]">{city.city}</div>
+                        <div className="mt-0.5 text-[11px] text-[#64746e] tabular-nums">
+                          {isActive ? t.activeBadge : `${city.latitude.toFixed(2)}, ${city.longitude.toFixed(2)}`}
                           {data && !isUnavailable ? ` · ${data.sourceStatus === "cached" ? t.cached : t.live}` : ""}
                         </div>
                       </td>
-                      <td className="px-3 py-3">
+                      <td className="px-3 py-3.5">
                         {isLoading ? (
-                          <span className="text-[11px] text-[#7e8b87]">{t.loading}</span>
+                          <div className="h-5 w-24 animate-pulse rounded bg-[#edf1ee]" />
                         ) : isUnavailable ? (
-                          <span className="text-[11px] font-medium text-[#98634f]">{t.unavailable}</span>
+                          <span className="text-[12px] font-medium text-[#8d4935]">{t.unavailable}</span>
                         ) : (
-                          <div className="flex items-center gap-2">
-                            <span className="font-[family-name:var(--display)] text-[16px] font-bold tabular-nums text-[#202c2a]">
+                          <div className="flex items-center gap-2.5">
+                            <span className="font-[family-name:var(--display)] text-[17px] font-bold tabular-nums text-[#1a2421]">
                               {data?.aqi != null ? Math.round(data.aqi) : "—"}
                             </span>
                             {band && (
                               <span
-                                className="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[10px] font-semibold"
+                                className="rounded-lg border px-2.5 py-0.5 text-[11px] font-semibold"
                                 style={{
                                   color: band.color,
                                   backgroundColor: band.bgColor,
                                   borderColor: band.borderColor,
                                 }}
                               >
-                                <span
-                                  className="h-1.5 w-1.5 rounded-full"
-                                  style={{ backgroundColor: band.color }}
-                                  aria-hidden="true"
-                                />
                                 {band.label[language]}
                               </span>
                             )}
                           </div>
                         )}
                       </td>
-                      <td className="px-3 py-3 text-right font-semibold tabular-nums text-[#25312e]">
+                      <td className="px-3 py-3.5 text-right font-semibold tabular-nums text-[#1a2421]">
                         {isLoading ? "…" : isUnavailable || data?.pm2_5 == null ? "—" : data.pm2_5.toFixed(1)}
                       </td>
-                      <td className="px-3 py-3 text-right font-semibold tabular-nums text-[#25312e]">
+                      <td className="px-3 py-3.5 text-right font-semibold tabular-nums text-[#1a2421]">
                         {isLoading ? "…" : isUnavailable || data?.pm10 == null ? "—" : data.pm10.toFixed(1)}
                       </td>
-                      <td className="px-3 py-3">
+                      <td className="px-3 py-3.5">
                         {isBest ? (
-                          <span className="inline-flex items-center gap-1 rounded-full bg-[#e8f3ee] px-2.5 py-0.5 text-[10px] font-bold text-[#2d7a5e]">
-                            ★ {t.bestNow}
+                          <span className="inline-flex items-center gap-1.5 text-[12px] font-semibold text-[#1f4d3f]">
+                            <TrendingDown className="h-3.5 w-3.5" aria-hidden="true" /> {t.bestNow}
                           </span>
                         ) : isWorst ? (
-                          <span className="inline-flex items-center gap-1 rounded-full bg-[#fbeaea] px-2.5 py-0.5 text-[10px] font-bold text-[#b43731]">
-                            ▲ {t.worstNow}
+                          <span className="inline-flex items-center gap-1.5 text-[12px] font-semibold text-[#b43731]">
+                            <TrendingUp className="h-3.5 w-3.5" aria-hidden="true" /> {t.worstNow}
                           </span>
                         ) : (
-                          <span className="text-[11px] text-[#8c9992]">—</span>
+                          <span className="text-[12px] text-[#7e8c86]">—</span>
                         )}
                       </td>
-                      <td className="py-3 pl-3 text-right">
+                      <td className="py-3.5 pl-3 text-right">
                         <div className="inline-flex items-center gap-2">
                           {isUnavailable && (
                             <button
                               type="button"
                               onClick={() => onRetryCity(city)}
-                              className="rounded-md border border-[#e8d2c8] bg-[#fff7f4] px-2.5 py-1 text-[10px] font-semibold text-[#94634f] hover:bg-[#fdeee8]"
+                              className="rounded-lg border border-[#e8cdc1] bg-[#fdf6f3] px-3 py-1.5 text-[11px] font-semibold text-[#8d4935] hover:bg-[#fae9e2]"
                             >
                               {t.retry}
                             </button>
@@ -542,8 +545,9 @@ export function CityComparison({
                             type="button"
                             onClick={() => onRemoveCity(city.id)}
                             aria-label={`${t.remove} ${city.city}`}
-                            className="rounded-md border border-[#e4eae5] bg-white px-2.5 py-1 text-[10px] font-medium text-[#6f7d77] hover:bg-[#f6f8f5] hover:text-[#202c2a]"
+                            className="inline-flex items-center gap-1 rounded-lg border border-[#e2e8e3] bg-white px-2.5 py-1.5 text-[11px] font-medium text-[#5c6c65] hover:bg-[#f6f8f6] hover:text-[#1a2421]"
                           >
+                            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                             {t.remove}
                           </button>
                         </div>

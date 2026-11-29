@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { KeyboardEvent } from "react";
+import { ChevronDown, Crosshair, Loader2, MapPin, Search, X } from "lucide-react";
 import type { GeoLocationResult, Language } from "@/lib/types";
 
 const labels = {
@@ -189,38 +190,41 @@ export function LocationSwitcher({
         onClick={() => setOpen((prev) => !prev)}
         aria-expanded={open}
         aria-label={t.changeLocation}
-        className="location-tag hover:border-[#cddad3] focus:outline-none focus:ring-2 focus:ring-[#3a8274]/30"
+        className="inline-flex h-10 items-center gap-2 rounded-xl border border-[#dfe6e0] bg-white px-3 text-[12px] font-medium text-[#1f312b] shadow-2xs transition-colors hover:border-[#bfd0c7] hover:bg-[#f8faf8] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1f4d3f]/30"
       >
-        <i />
-        <span className="max-w-[140px] truncate sm:max-w-[200px]">{city}</span>
-        <span className="text-[10px] text-[#7e8b87]" aria-hidden="true">
-          ⌄
-        </span>
+        <MapPin className="h-3.5 w-3.5 shrink-0 text-[#2d6a56]" aria-hidden="true" />
+        <span className="max-w-[125px] truncate sm:max-w-[200px]">{city}</span>
+        <ChevronDown
+          className={`h-3.5 w-3.5 shrink-0 text-[#6e7d77] transition-transform duration-150 ${
+            open ? "rotate-180" : ""
+          }`}
+          aria-hidden="true"
+        />
       </button>
 
       {open && (
         <div
           role="dialog"
           aria-label={t.changeLocation}
-          className="absolute right-0 top-10 z-30 w-[min(320px,calc(100vw-24px))] rounded-xl border border-[#e3eae5] bg-white p-3 shadow-lg"
+          className="absolute right-0 top-12 z-40 w-[min(340px,calc(100vw-24px))] rounded-2xl border border-[#e2e8e3] bg-white p-3.5 shadow-lg shadow-[#162922]/8"
         >
-          <div className="mb-2 flex items-center justify-between gap-2">
-            <span className="flex items-center gap-1.5 text-[11px] font-bold text-[#25312e]">
-              <span aria-hidden="true" className="text-[#3a8274]">⌖</span>
+          <div className="mb-2.5 flex items-center justify-between gap-2">
+            <span className="flex items-center gap-1.5 text-[12px] font-semibold text-[#1a2421]">
+              <MapPin className="h-3.5 w-3.5 text-[#1f4d3f]" aria-hidden="true" />
               {t.changeLocation}
             </span>
             <button
               type="button"
               onClick={() => setOpen(false)}
               aria-label={t.close}
-              className="rounded px-1.5 py-0.5 text-[14px] leading-none text-[#7e8b87] hover:bg-[#f3f7f3] hover:text-[#202c2a]"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[#64746e] transition-colors hover:bg-[#f2f5f3] hover:text-[#1a2421]"
             >
-              ×
+              <X className="h-4 w-4" aria-hidden="true" />
             </button>
           </div>
 
           <div className="relative flex items-center">
-            <span aria-hidden="true" className="pointer-events-none absolute left-2.5 text-[14px] text-[#83938a]">⌕</span>
+            <Search className="pointer-events-none absolute left-3 h-4 w-4 text-[#74837d]" aria-hidden="true" />
             <input
               ref={inputRef}
               type="search"
@@ -229,7 +233,7 @@ export function LocationSwitcher({
               onKeyDown={onInputKeyDown}
               placeholder={t.searchPlaceholder}
               aria-label={t.searchLabel}
-              className="h-9 w-full rounded-lg border border-[#dfe6e1] bg-[#f8faf8] pl-8 pr-3 text-[12px] text-[#202c2a] placeholder:text-[#8c9992] focus:border-[#3a8274] focus:bg-white focus:outline-none"
+              className="h-10 w-full rounded-xl border border-[#dfe6e0] bg-[#f7f9f7] pl-9 pr-3 text-[13px] text-[#1a2421] placeholder:text-[#7e8c86] focus:border-[#1f4d3f] focus:bg-white focus:outline-none"
             />
           </div>
 
@@ -237,29 +241,38 @@ export function LocationSwitcher({
             type="button"
             onClick={handleGeolocate}
             disabled={geoBusy}
-            className="mt-2 flex w-full items-center justify-center gap-1.5 rounded-lg border border-[#dce8e1] bg-[#f1f6f3] px-3 py-2 text-[11px] font-semibold text-[#2a665a] hover:bg-[#e7f0eb] disabled:opacity-60"
+            className="mt-2.5 flex h-10 w-full items-center justify-center gap-2 rounded-xl border border-[#d6e3dc] bg-[#eff5f1] px-3 text-[12px] font-semibold text-[#1f4d3f] transition-colors hover:bg-[#e3eee8] disabled:opacity-60"
           >
-            <span aria-hidden="true">◎</span>
+            {geoBusy ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+            ) : (
+              <Crosshair className="h-3.5 w-3.5" aria-hidden="true" />
+            )}
             {geoBusy ? t.locating : t.useMyLocation}
           </button>
 
           {geoError && (
-            <p role="alert" className="mt-2 rounded-md bg-[#fff7f4] px-2.5 py-1.5 text-[10px] text-[#98634f]">
+            <p role="alert" className="mt-2.5 rounded-xl border border-[#f0d9cf] bg-[#fdf6f3] px-3 py-2 text-[11px] text-[#8d4935]">
               {geoError}
             </p>
           )}
 
-          {searching && <p className="mt-2 px-1 text-[10px] text-[#7e8b87]">{t.searching}</p>}
+          {searching && (
+            <p className="mt-2.5 flex items-center gap-1.5 px-1 text-[11px] text-[#64746e]">
+              <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
+              {t.searching}
+            </p>
+          )}
 
           {!searching && searchError && (
-            <p className="mt-2 px-1 text-[10px] text-[#89958f]">{searchError}</p>
+            <p className="mt-2.5 px-1 text-[11px] text-[#73807a]">{searchError}</p>
           )}
 
           {results.length > 0 && (
             <ul
               role="listbox"
               aria-label={t.searchLabel}
-              className="mt-2 max-h-56 divide-y divide-[#eff2ef] overflow-y-auto rounded-lg border border-[#e7ece8]"
+              className="mt-2.5 max-h-56 divide-y divide-[#eff3f0] overflow-y-auto rounded-xl border border-[#e4eae5]"
             >
               {results.map((item, idx) => (
                 <li key={`${item.name}-${item.latitude}-${item.longitude}`}>
@@ -268,13 +281,14 @@ export function LocationSwitcher({
                     role="option"
                     aria-selected={idx === activeIndex}
                     onClick={() => selectResult(item)}
-                    className={`flex w-full flex-col px-3 py-2 text-left transition-colors ${
-                      idx === activeIndex ? "bg-[#eaf2ee]" : "hover:bg-[#f6f8f5]"
+                    className={`flex min-h-[44px] w-full flex-col justify-center px-3 py-2 text-left transition-colors ${
+                      idx === activeIndex ? "bg-[#eef5f1]" : "hover:bg-[#f7f9f7]"
                     }`}
                   >
-                    <span className="text-[12px] font-semibold text-[#25312e]">{item.name}</span>
-                    <span className="text-[10px] text-[#7e8b87]">
-                      {[item.admin1, item.country].filter(Boolean).join(", ") || `${item.latitude.toFixed(2)}, ${item.longitude.toFixed(2)}`}
+                    <span className="text-[13px] font-semibold text-[#1a2421]">{item.name}</span>
+                    <span className="text-[11px] text-[#64746e]">
+                      {[item.admin1, item.country].filter(Boolean).join(", ") ||
+                        `${item.latitude.toFixed(2)}, ${item.longitude.toFixed(2)}`}
                     </span>
                   </button>
                 </li>

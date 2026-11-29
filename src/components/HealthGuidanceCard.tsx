@@ -1,12 +1,13 @@
 "use client";
 
 import { useMemo } from "react";
+import { Baby, HeartHandshake, Info, ShieldCheck, Users, Wind } from "lucide-react";
 import { getAqiBand, getRelevantHealthGroups, type HealthGroupKey } from "@/lib/aq-bands";
 import type { HouseholdProfile, Language } from "@/lib/types";
 
 const copy = {
   en: {
-    eyebrow: "AQI HEALTH GUIDANCE",
+    eyebrow: "Health guidance",
     title: "What today's air means for your household",
     unavailable: "Guidance is unavailable because live US AQI could not be fetched.",
     relevantTag: "In your household",
@@ -22,7 +23,7 @@ const copy = {
     },
   },
   hi: {
-    eyebrow: "AQI स्वास्थ्य मार्गदर्शन",
+    eyebrow: "स्वास्थ्य मार्गदर्शन",
     title: "आज की हवा आपके परिवार के लिए क्या कहती है",
     unavailable: "लाइव US AQI उपलब्ध न होने के कारण मार्गदर्शन अभी नहीं दिखाया जा सकता।",
     relevantTag: "आपके परिवार से संबंधित",
@@ -41,14 +42,24 @@ const copy = {
 
 const ORDER: HealthGroupKey[] = ["children", "elderly", "asthma", "everyone"];
 
+function GroupIcon({ group }: { group: HealthGroupKey }) {
+  const cls = "h-4 w-4 text-[#1f4d3f]";
+  if (group === "children") return <Baby className={cls} aria-hidden="true" />;
+  if (group === "elderly") return <HeartHandshake className={cls} aria-hidden="true" />;
+  if (group === "asthma") return <Wind className={cls} aria-hidden="true" />;
+  return <Users className={cls} aria-hidden="true" />;
+}
+
 export function HealthGuidanceCard({
   aqi,
   profile,
   language,
+  loading = false,
 }: {
   aqi: number | null;
   profile: HouseholdProfile;
   language: Language;
+  loading?: boolean;
 }) {
   const t = copy[language];
   const band = getAqiBand(aqi);
@@ -62,66 +73,81 @@ export function HealthGuidanceCard({
   return (
     <section
       aria-label={t.eyebrow}
-      className="mt-4 rounded-xl border border-[#e7ece8] bg-white p-4 sm:p-5"
+      className="rounded-2xl border border-[#e4eae5] bg-white p-5 shadow-2xs sm:p-6"
     >
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#eff2ef] pb-3">
+      <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#edf2ee] pb-4">
         <div>
-          <div className="text-[9px] font-bold tracking-[1.28px] text-[#9aa8a1]">{t.eyebrow}</div>
-          <h2 className="mt-1 font-[family-name:var(--display)] text-[16px] font-bold tracking-tight text-[#25312e]">
+          <div className="flex items-center gap-1.5 text-[11px] font-semibold tracking-wide text-[#527d6e]">
+            <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
+            {t.eyebrow}
+          </div>
+          <h2 className="mt-1 font-[family-name:var(--display)] text-[18px] font-bold tracking-tight text-[#1a2421]">
             {t.title}
           </h2>
         </div>
         {band && aqi !== null && (
           <span
-            className="inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[10px] font-bold"
+            className="inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-[12px] font-semibold tabular-nums"
             style={{
               color: band.color,
               backgroundColor: band.bgColor,
               borderColor: band.borderColor,
             }}
           >
-            <span className="h-2 w-2 rounded-full" style={{ backgroundColor: band.color }} aria-hidden="true" />
             US AQI {Math.round(aqi)} · {band.label[language]}
           </span>
         )}
       </div>
 
-      {!band ? (
-        <p className="mt-3 text-[11px] text-[#7e8b85]">{t.unavailable}</p>
+      {loading && !band ? (
+        <div className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-2" aria-busy="true">
+          {[0, 1, 2, 3].map((k) => (
+            <div key={k} className="h-32 animate-pulse rounded-xl bg-[#f1f4f1]" />
+          ))}
+        </div>
+      ) : !band ? (
+        <p className="mt-4 rounded-xl bg-[#f7f9f7] px-4 py-3 text-[13px] text-[#64746e]">{t.unavailable}</p>
       ) : (
-        <div className="mt-3 grid grid-cols-1 gap-2.5 md:grid-cols-2">
+        <div className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-2">
           {orderedGroups.map((groupKey) => {
             const isRelevant = relevantGroups.includes(groupKey);
             const g = band.guidance[language][groupKey];
             return (
               <article
                 key={groupKey}
-                className={`rounded-lg border p-3 ${
-                  isRelevant ? "border-[#b9d6c9] bg-[#f4f9f6]" : "border-[#edf1ed] bg-[#fafbfa]"
+                className={`rounded-xl border p-4 transition-colors ${
+                  isRelevant
+                    ? "border-[#b8d4c6] bg-[#f4f9f6]"
+                    : "border-[#eaece9] bg-[#fafbfa]"
                 }`}
               >
                 <div className="flex items-center justify-between gap-2">
-                  <h3 className="font-[family-name:var(--display)] text-[12px] font-bold text-[#202c2a]">
-                    {t.groups[groupKey]}
-                  </h3>
+                  <div className="flex items-center gap-2">
+                    <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-white border border-[#e4eae5]">
+                      <GroupIcon group={groupKey} />
+                    </span>
+                    <h3 className="font-[family-name:var(--display)] text-[14px] font-bold text-[#1a2421]">
+                      {t.groups[groupKey]}
+                    </h3>
+                  </div>
                   {isRelevant && (
-                    <span className="rounded-full bg-[#e0efe8] px-2 py-0.5 text-[9px] font-bold text-[#286357]">
+                    <span className="text-[11px] font-semibold text-[#1f4d3f]">
                       {t.relevantTag}
                     </span>
                   )}
                 </div>
-                <dl className="mt-2 space-y-1.5 text-[10px] leading-relaxed text-[#4f5e58]">
+                <dl className="mt-3 space-y-2 text-[12px] leading-relaxed text-[#465750]">
                   <div>
-                    <dt className="font-bold text-[#2f453e]">{t.outdoor}:</dt>
-                    <dd>{g.outdoor}</dd>
+                    <dt className="font-semibold text-[#1a2421]">{t.outdoor}</dt>
+                    <dd className="text-[#566660]">{g.outdoor}</dd>
                   </div>
                   <div>
-                    <dt className="font-bold text-[#2f453e]">{t.masks}:</dt>
-                    <dd>{g.masks}</dd>
+                    <dt className="font-semibold text-[#1a2421]">{t.masks}</dt>
+                    <dd className="text-[#566660]">{g.masks}</dd>
                   </div>
                   <div>
-                    <dt className="font-bold text-[#2f453e]">{t.windowsPurifier}:</dt>
-                    <dd>{g.windowsPurifier}</dd>
+                    <dt className="font-semibold text-[#1a2421]">{t.windowsPurifier}</dt>
+                    <dd className="text-[#566660]">{g.windowsPurifier}</dd>
                   </div>
                 </dl>
               </article>
@@ -130,8 +156,9 @@ export function HealthGuidanceCard({
         </div>
       )}
 
-      <p className="mt-3 border-t border-[#eff2ef] pt-2.5 text-[9px] text-[#89958f]">
-        ⓘ {t.disclaimer}
+      <p className="mt-4 flex items-start gap-2 border-t border-[#edf2ee] pt-3 text-[11px] text-[#6d7c76]">
+        <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#527d6e]" aria-hidden="true" />
+        <span>{t.disclaimer}</span>
       </p>
     </section>
   );

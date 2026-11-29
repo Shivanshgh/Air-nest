@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { Square, Volume2 } from "lucide-react";
 import type { ActionRecommendation, Language } from "@/lib/types";
 
 const copy = {
@@ -142,17 +143,21 @@ export function PlanVoiceButton({
         onClick={handleToggle}
         aria-pressed={speaking}
         disabled={actions.length === 0 && supported}
-        className={`inline-flex min-h-[34px] items-center gap-1.5 whitespace-nowrap rounded-lg border px-3 py-1.5 text-[10px] font-semibold transition-colors ${
+        className={`inline-flex min-h-[40px] items-center gap-2 whitespace-nowrap rounded-xl border px-3.5 py-2 text-[12px] font-semibold transition-colors ${
           speaking
-            ? "border-[#286357] bg-[#327364] text-white"
-            : "border-[#dce6df] bg-white text-[#2a665a] hover:bg-[#f1f6f3]"
+            ? "border-[#1f4d3f] bg-[#1f4d3f] text-white"
+            : "border-[#dbe4dd] bg-white text-[#1f4d3f] hover:bg-[#f2f6f3]"
         } disabled:opacity-50`}
       >
-        <span aria-hidden="true">{speaking ? "■" : "▸"}</span>
+        {speaking ? (
+          <Square className="h-3.5 w-3.5" aria-hidden="true" />
+        ) : (
+          <Volume2 className="h-3.5 w-3.5" aria-hidden="true" />
+        )}
         {speaking ? t.stop : t.listen}
       </button>
       {notice && (
-        <span role="status" className="text-[9px] text-[#8d7951]">
+        <span role="status" className="text-[11px] text-[#7c6639]">
           {notice}
         </span>
       )}

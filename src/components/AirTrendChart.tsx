@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { RefreshCw, Sparkles, TrendingUp } from "lucide-react";
 import { getAqiBand } from "@/lib/aq-bands";
 import type { AirTrendData, AirTrendPoint, Language, SmogBudget } from "@/lib/types";
 
@@ -9,7 +10,7 @@ type MetricMode = "us_aqi" | "pm2_5";
 
 const copy = {
   en: {
-    eyebrow: "HOURLY AIR QUALITY TRENDS",
+    eyebrow: "Hourly air quality trends",
     title: "Past 24h & next 48h outlook",
     subtitle: "Open-Meteo hourly observations and forecasts in the city's local time, colored by US AQI band.",
     range72: "72h view",
@@ -31,7 +32,6 @@ const copy = {
     budgetTiePrefix: "Smog Budget context:",
     budgetReferenceLabel: "of your 100 µg·h/m³ daily reference",
     inspectPrompt: "Hover or tap a point on the chart to inspect hourly values.",
-    bandLegend: "Band colors",
   },
   hi: {
     eyebrow: "प्रति घंटे वायु गुणवत्ता रुझान",
@@ -56,12 +56,10 @@ const copy = {
     budgetTiePrefix: "स्मॉग बजट संदर्भ:",
     budgetReferenceLabel: "आपके 100 µg·h/m³ दैनिक संदर्भ का",
     inspectPrompt: "किसी भी घंटे का विवरण देखने के लिए चार्ट बिंदु पर टैप या होवर करें।",
-    bandLegend: "श्रेणी रंग",
   },
 };
 
 function formatHourShort(isoLocal: string): string {
-  // Format Open-Meteo YYYY-MM-DDTHH:MM strictly deterministically without browser timezone shift
   const hhmm = isoLocal.slice(11, 16);
   return hhmm || isoLocal;
 }
@@ -79,6 +77,7 @@ export function AirTrendChart({
   currentPm25,
   smogBudget,
   language,
+  compact = false,
 }: {
   trends: AirTrendData | null;
   loading: boolean;
@@ -86,18 +85,19 @@ export function AirTrendChart({
   currentPm25: number | null;
   smogBudget: SmogBudget | null;
   language: Language;
+  compact?: boolean;
 }) {
   const t = copy[language];
-  const [range, setRange] = useState<RangeMode>("72h");
+  const [range, setRange] = useState<RangeMode>(compact ? "next48h" : "72h");
   const [metric, setMetric] = useState<MetricMode>("us_aqi");
   const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
 
   const series: AirTrendPoint[] = useMemo(() => {
     if (!trends) return [];
     if (range === "past24h") return trends.past24h;
-    if (range === "next48h") return trends.next48h;
+    if (range === "next48h") return compact ? trends.next48h.slice(0, 24) : trends.next48h;
     return trends.points;
-  }, [trends, range]);
+  }, [trends, range, compact]);
 
   const nowIndex = useMemo(() => {
     if (!trends?.currentTime || series.length === 0) return -1;
@@ -120,7 +120,6 @@ export function AirTrendChart({
     return { min, max, avg };
   }, [series, metric]);
 
-  // Deterministic 2-hour best outdoor window in the upcoming 24 hours
   const insight = useMemo(() => {
     const upcoming = (trends?.next48h ?? []).slice(0, 24);
     if (upcoming.length < 2) return null;
@@ -153,10 +152,9 @@ export function AirTrendChart({
     };
   }, [trends?.next48h, smogBudget?.referenceExposure, currentPm25]);
 
-  // SVG geometry
   const width = 680;
-  const height = 210;
-  const pad = { top: 20, right: 16, bottom: 28, left: 38 };
+  const height = compact ? 155 : 210;
+  const pad = { top: 20, right: 16, bottom: 26, left: 38 };
   const plotW = width - pad.left - pad.right;
   const plotH = height - pad.top - pad.bottom;
 
@@ -179,7 +177,7 @@ export function AirTrendChart({
           ? null
           : pad.top + plotH - ((val - yMin) / (yMax - yMin)) * plotH;
       const band = getAqiBand(pt.us_aqi);
-      return { pt, val, x, y, color: band?.color ?? "#3a8274", index: i };
+      return { pt, val, x, y, color: band?.color ?? "#1f4d3f", index: i };
     });
 
     const tickStep = Math.max(1, Math.floor(series.length / 5));
@@ -202,26 +200,29 @@ export function AirTrendChart({
   const isUnavailable = !loading && (!trends || trends.sourceStatus === "unavailable" || series.length === 0);
 
   return (
-    <section aria-label={t.eyebrow} className="mt-4 rounded-xl border border-[#e7ece8] bg-white p-4 sm:p-5">
-      <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#eff2ef] pb-4">
+    <section aria-label={t.eyebrow} className="rounded-2xl border border-[#e4eae5] bg-white p-5 shadow-2xs sm:p-6">
+      <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#edf2ee] pb-4">
         <div>
-          <div className="text-[9px] font-bold tracking-[1.28px] text-[#9aa8a1]">{t.eyebrow}</div>
-          <h2 className="mt-1 font-[family-name:var(--display)] text-[17px] font-bold tracking-tight text-[#25312e]">
+          <div className="flex items-center gap-1.5 text-[11px] font-semibold tracking-wide text-[#527d6e]">
+            <TrendingUp className="h-3.5 w-3.5" aria-hidden="true" />
+            {t.eyebrow}
+          </div>
+          <h2 className="mt-1 font-[family-name:var(--display)] text-[17px] font-bold tracking-tight text-[#1a2421] sm:text-[18px]">
             {t.title}
           </h2>
-          <p className="mt-1 text-[11px] text-[#7e8b85]">{t.subtitle}</p>
+          {!compact && <p className="mt-1 text-[13px] text-[#64746e]">{t.subtitle}</p>}
         </div>
 
         {trends && trends.sourceStatus !== "unavailable" && (
-          <span className="text-[10px] font-semibold text-[#5b756b]">
+          <span className="text-[11px] font-semibold text-[#527d6e]">
             {trends.sourceStatus === "cached" ? t.cached : t.live}
           </span>
         )}
       </div>
 
       {/* Controls: Range toggle & Metric toggle */}
-      <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
-        <div role="group" aria-label="Time range" className="inline-flex rounded-lg bg-[#f3f6f4] p-1">
+      <div className="mt-4 flex flex-wrap items-center justify-between gap-2.5">
+        <div role="group" aria-label="Time range" className="inline-flex rounded-xl bg-[#f1f4f1] p-1">
           {(
             [
               ["past24h", t.rangePast24],
@@ -236,10 +237,10 @@ export function AirTrendChart({
                 setRange(key);
                 setSelectedIndex(null);
               }}
-              className={`min-h-[36px] whitespace-nowrap rounded-md px-3 py-1.5 text-[11px] font-semibold transition-colors ${
+              className={`min-h-[36px] whitespace-nowrap rounded-lg px-3 py-1.5 text-[12px] font-semibold transition-colors ${
                 range === key
-                  ? "bg-white text-[#25312e] shadow-xs"
-                  : "text-[#6e7d76] hover:text-[#25312e]"
+                  ? "bg-white text-[#1a2421] shadow-2xs"
+                  : "text-[#64746e] hover:text-[#1a2421]"
               }`}
             >
               {label}
@@ -247,7 +248,7 @@ export function AirTrendChart({
           ))}
         </div>
 
-        <div role="group" aria-label="Pollutant metric" className="inline-flex rounded-lg bg-[#f3f6f4] p-1">
+        <div role="group" aria-label="Pollutant metric" className="inline-flex rounded-xl bg-[#f1f4f1] p-1">
           {(
             [
               ["us_aqi", t.metricAqi],
@@ -258,10 +259,10 @@ export function AirTrendChart({
               key={key}
               type="button"
               onClick={() => setMetric(key)}
-              className={`min-h-[36px] whitespace-nowrap rounded-md px-3 py-1.5 text-[11px] font-semibold transition-colors ${
+              className={`min-h-[36px] whitespace-nowrap rounded-lg px-3 py-1.5 text-[12px] font-semibold transition-colors ${
                 metric === key
-                  ? "bg-white text-[#2a665a] shadow-xs"
-                  : "text-[#6e7d76] hover:text-[#25312e]"
+                  ? "bg-white text-[#1f4d3f] shadow-2xs"
+                  : "text-[#64746e] hover:text-[#1a2421]"
               }`}
             >
               {label}
@@ -271,35 +272,40 @@ export function AirTrendChart({
       </div>
 
       {loading ? (
-        <div className="mt-4 flex h-[210px] items-center justify-center rounded-lg border border-[#eff2ef] bg-[#fafbfa] text-[11px] text-[#7e8b87]">
-          {t.loading}
+        <div className="mt-4 space-y-3" aria-busy="true">
+          <div className="grid grid-cols-3 gap-2.5">
+            {[0, 1, 2].map((i) => (
+              <div key={i} className="h-14 animate-pulse rounded-xl bg-[#f1f4f1]" />
+            ))}
+          </div>
+          <div className="h-[190px] animate-pulse rounded-xl bg-[#f1f4f1]" />
         </div>
       ) : isUnavailable || !chartGeometry ? (
-        <div className="mt-4 flex items-center justify-between gap-3 rounded-lg border border-[#f0ded6] bg-[#fff7f4] p-4 text-[11px] text-[#98634f]">
+        <div className="mt-4 flex items-center justify-between gap-3 rounded-xl border border-[#f0d9cf] bg-[#fdf6f3] p-4 text-[12px] text-[#8d4935]">
           <span>{t.unavailable}</span>
           <button
             type="button"
             onClick={onRetry}
-            className="min-h-[36px] rounded border border-[#e8d2c8] bg-white px-3 py-1 text-[10px] font-semibold text-[#94634f]"
+            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-[#e8cdc1] bg-white px-3 py-1.5 text-[11px] font-semibold text-[#8d4935]"
           >
+            <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
             {t.retry}
           </button>
         </div>
       ) : (
         <>
-          {/* Min / Max / Avg */}
-          {stats && (
+          {!compact && stats && (
             <div className="mt-4 grid grid-cols-3 gap-2.5">
               {[
                 [t.min, stats.min],
                 [t.avg, stats.avg],
                 [t.max, stats.max],
               ].map(([label, val]) => (
-                <div key={String(label)} className="rounded-lg border border-[#edf1ed] bg-[#fafbfa] px-3 py-2.5">
-                  <span className="block text-[9px] font-semibold text-[#84928b]">{label}</span>
-                  <strong className="mt-0.5 block font-[family-name:var(--display)] text-[16px] font-bold tabular-nums text-[#202c2a]">
+                <div key={String(label)} className="rounded-xl border border-[#eaece9] bg-[#fafbfa] px-3.5 py-2.5">
+                  <span className="block text-[11px] font-medium text-[#64746e]">{label}</span>
+                  <strong className="mt-0.5 block font-[family-name:var(--display)] text-[18px] font-bold tabular-nums text-[#1a2421]">
                     {metric === "us_aqi" ? Math.round(Number(val)) : Number(val).toFixed(1)}
-                    <span className="ml-1 text-[10px] font-normal text-[#7e8b87]">
+                    <span className="ml-1 text-[11px] font-normal text-[#73827c]">
                       {metric === "us_aqi" ? "AQI" : "µg/m³"}
                     </span>
                   </strong>
@@ -309,14 +315,13 @@ export function AirTrendChart({
           )}
 
           {/* SVG Trend Chart */}
-          <div className="mt-4 rounded-lg border border-[#edf1ed] bg-[#fcfdfc] p-2 sm:p-3">
+          <div className="mt-4 rounded-xl border border-[#eaece9] bg-[#fcfdfc] p-2.5 sm:p-3.5">
             <svg
               viewBox={`0 0 ${width} ${height}`}
               role="img"
               aria-label={`${t.title} (${metric === "us_aqi" ? t.metricAqi : t.metricPm25})`}
               className="h-auto w-full select-none overflow-visible"
             >
-              {/* Horizontal gridlines + Y labels */}
               {chartGeometry.yTicks.map((tick) => (
                 <g key={tick.value}>
                   <line
@@ -324,16 +329,16 @@ export function AirTrendChart({
                     x2={width - pad.right}
                     y1={tick.y}
                     y2={tick.y}
-                    stroke="#e9eeea"
+                    stroke="#e7ece8"
                     strokeDasharray="3 3"
                     strokeWidth={1}
                   />
                   <text
-                    x={pad.left - 6}
+                    x={pad.left - 8}
                     y={tick.y + 3}
                     textAnchor="end"
-                    fontSize={9}
-                    fill="#8c9992"
+                    fontSize={9.5}
+                    fill="#7c8a84"
                     className="tabular-nums"
                   >
                     {tick.value}
@@ -341,7 +346,6 @@ export function AirTrendChart({
                 </g>
               ))}
 
-              {/* "Now" vertical marker */}
               {nowIndex >= 0 && chartGeometry.coords[nowIndex] && (
                 <g>
                   <line
@@ -349,7 +353,7 @@ export function AirTrendChart({
                     x2={chartGeometry.coords[nowIndex].x}
                     y1={pad.top}
                     y2={pad.top + plotH}
-                    stroke="#286357"
+                    stroke="#1f4d3f"
                     strokeWidth={1.5}
                     strokeDasharray="4 3"
                   />
@@ -359,13 +363,13 @@ export function AirTrendChart({
                     width={32}
                     height={15}
                     rx={4}
-                    fill="#286357"
+                    fill="#1f4d3f"
                   />
                   <text
                     x={Math.min(width - pad.right - 18, Math.max(pad.left + 16, chartGeometry.coords[nowIndex].x))}
                     y={12}
                     textAnchor="middle"
-                    fontSize={8}
+                    fontSize={8.5}
                     fontWeight="bold"
                     fill="#ffffff"
                   >
@@ -374,7 +378,6 @@ export function AirTrendChart({
                 </g>
               )}
 
-              {/* Line segments colored by each point's US AQI band */}
               {chartGeometry.coords.map((curr, idx) => {
                 if (idx === 0) return null;
                 const prev = chartGeometry.coords[idx - 1];
@@ -387,13 +390,12 @@ export function AirTrendChart({
                     x2={curr.x}
                     y2={curr.y}
                     stroke={curr.color}
-                    strokeWidth={2.4}
+                    strokeWidth={2.5}
                     strokeLinecap="round"
                   />
                 );
               })}
 
-              {/* Interactive points */}
               {chartGeometry.coords.map((pt) => {
                 if (pt.y == null) return null;
                 const isSelected = activePoint?.index === pt.index;
@@ -424,92 +426,96 @@ export function AirTrendChart({
                 );
               })}
 
-              {/* X-axis labels */}
               {chartGeometry.xTicks.map((tick) => (
                 <text
                   key={`x-${tick.pt.time}`}
                   x={tick.x}
-                  y={height - 6}
+                  y={height - 5}
                   textAnchor="middle"
-                  fontSize={8.5}
-                  fill="#8c9992"
+                  fontSize={9}
+                  fill="#7c8a84"
                 >
                   {formatHourShort(tick.pt.time)}
                 </text>
               ))}
             </svg>
 
-            {/* Point readout bar */}
-            <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-[#eff2ef] pt-2 text-[10px] text-[#5b6b64]">
+            <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-[#edf2ee] pt-2.5 text-[11px] text-[#52625c]">
               {activePoint ? (
                 <>
-                  <span className="font-semibold text-[#25312e]">{formatDayAndHour(activePoint.pt.time)}</span>
+                  <span className="font-semibold text-[#1a2421] tabular-nums">
+                    {formatDayAndHour(activePoint.pt.time)}
+                  </span>
                   <div className="flex flex-wrap items-center gap-3 tabular-nums">
                     <span>
-                      US AQI:{" "}
+                      US AQI{" "}
                       <strong style={{ color: activePoint.color }}>
                         {activePoint.pt.us_aqi != null ? Math.round(activePoint.pt.us_aqi) : "—"}
-                      </strong>{" "}
+                      </strong>
                       {getAqiBand(activePoint.pt.us_aqi)?.label[language]
-                        ? `(${getAqiBand(activePoint.pt.us_aqi)?.label[language]})`
+                        ? ` · ${getAqiBand(activePoint.pt.us_aqi)?.label[language]}`
                         : ""}
                     </span>
                     <span>
-                      PM₂.₅:{" "}
-                      <strong className="text-[#202c2a]">
+                      PM₂.₅{" "}
+                      <strong className="text-[#1a2421]">
                         {activePoint.pt.pm2_5 != null ? `${activePoint.pt.pm2_5.toFixed(1)} µg/m³` : "—"}
                       </strong>
                     </span>
                   </div>
                 </>
               ) : (
-                <span className="text-[#89958f]">{t.inspectPrompt}</span>
+                <span className="text-[#73827c]">{t.inspectPrompt}</span>
               )}
             </div>
           </div>
         </>
       )}
 
-      {/* Deterministic insight tied to Smog Budget */}
-      <div className="mt-4 rounded-lg border border-[#dce8e1] bg-[#f4f8f5] p-3.5">
-        <strong className="block font-[family-name:var(--display)] text-[12px] text-[#286357]">
-          ✳ {t.insightTitle}
-        </strong>
-        {!insight ? (
-          <p className="mt-1 text-[10px] text-[#6d7e75]">{t.insightUnavailable}</p>
-        ) : (
-          <p className="mt-1 text-[11px] leading-relaxed text-[#43534c]">
-            {language === "hi" ? (
-              <>
-                अगले 24 घंटों में सबसे साफ़ 2 घंटे की अवधि <strong>{insight.startLabel}–{insight.endLabel}</strong>{" "}
-                अनुमानित है (औसत US AQI{" "}
-                <strong className="tabular-nums">{insight.avgAqi ?? "—"}</strong>, PM₂.₅{" "}
-                <strong className="tabular-nums">{insight.avgPm25} µg/m³</strong>)।{" "}
-                <span className="text-[#286357]">
-                  {t.budgetTiePrefix} उस समय 1 घंटा बाहर बिताने पर{" "}
-                  <strong className="tabular-nums">{insight.windowBudgetPct}%</strong> {t.budgetReferenceLabel} खर्च होगा
-                  {insight.currentBudgetPct != null && !insight.alreadyOptimal
-                    ? ` (अभी के लगभग ${insight.currentBudgetPct}% की तुलना में)।`
-                    : " (अभी भी हवा तुलनात्मक रूप से बेहतर स्तर के पास है)।"}
-                </span>
-              </>
-            ) : (
-              <>
-                Cleanest projected 2-hour window: <strong>{insight.startLabel}–{insight.endLabel}</strong> (avg US AQI{" "}
-                <strong className="tabular-nums">{insight.avgAqi ?? "—"}</strong>, PM₂.₅{" "}
-                <strong className="tabular-nums">{insight.avgPm25} µg/m³</strong>).{" "}
-                <span className="text-[#286357]">
-                  {t.budgetTiePrefix} 1 outdoor hour then uses about{" "}
-                  <strong className="tabular-nums">{insight.windowBudgetPct}%</strong> {t.budgetReferenceLabel}
-                  {insight.currentBudgetPct != null && !insight.alreadyOptimal
-                    ? ` compared to ~${insight.currentBudgetPct}% right now.`
-                    : " (current conditions are already close to today's cleanest window)."}
-                </span>
-              </>
-            )}
-          </p>
-        )}
-      </div>
+      {!compact && (
+        <div className="mt-4 rounded-xl border border-[#d6e3dc] bg-[#f4f8f5] p-4">
+          <strong className="flex items-center gap-1.5 font-[family-name:var(--display)] text-[13px] text-[#1f4d3f]">
+            <Sparkles className="h-4 w-4 text-[#527d6e]" aria-hidden="true" />
+            {t.insightTitle}
+          </strong>
+          {!insight ? (
+            <p className="mt-1 text-[12px] text-[#64746e]">{t.insightUnavailable}</p>
+          ) : (
+            <p className="mt-1.5 text-[12px] leading-relaxed text-[#3d4d47]">
+              {language === "hi" ? (
+                <>
+                  अगले 24 घंटों में सबसे साफ़ 2 घंटे की अवधि{" "}
+                  <strong className="tabular-nums">{insight.startLabel}–{insight.endLabel}</strong> अनुमानित है
+                  (औसत US AQI <strong className="tabular-nums">{insight.avgAqi ?? "—"}</strong>, PM₂.₅{" "}
+                  <strong className="tabular-nums">{insight.avgPm25} µg/m³</strong>)।{" "}
+                  <span className="text-[#1f4d3f]">
+                    {t.budgetTiePrefix} उस समय 1 घंटा बाहर बिताने पर{" "}
+                    <strong className="tabular-nums">{insight.windowBudgetPct}%</strong> {t.budgetReferenceLabel}{" "}
+                    खर्च होगा
+                    {insight.currentBudgetPct != null && !insight.alreadyOptimal
+                      ? ` (अभी के लगभग ${insight.currentBudgetPct}% की तुलना में)।`
+                      : " (अभी भी हवा तुलनात्मक रूप से बेहतर स्तर के पास है)।"}
+                  </span>
+                </>
+              ) : (
+                <>
+                  Cleanest projected 2-hour window:{" "}
+                  <strong className="tabular-nums">{insight.startLabel}–{insight.endLabel}</strong> (avg US AQI{" "}
+                  <strong className="tabular-nums">{insight.avgAqi ?? "—"}</strong>, PM₂.₅{" "}
+                  <strong className="tabular-nums">{insight.avgPm25} µg/m³</strong>).{" "}
+                  <span className="text-[#1f4d3f]">
+                    {t.budgetTiePrefix} 1 outdoor hour then uses about{" "}
+                    <strong className="tabular-nums">{insight.windowBudgetPct}%</strong> {t.budgetReferenceLabel}
+                    {insight.currentBudgetPct != null && !insight.alreadyOptimal
+                      ? ` compared to ~${insight.currentBudgetPct}% right now.`
+                      : " (current conditions are already close to today's cleanest window)."}
+                  </span>
+                </>
+              )}
+            </p>
+          )}
+        </div>
+      )}
     </section>
   );
 }
