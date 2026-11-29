@@ -2,25 +2,45 @@
 
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties } from "react";
+import dynamic from "next/dynamic";
 import type {
   ActionHistoryEntry,
   ActionRecommendation,
   AirQualityData,
+  AirTrendData,
   AuthUser,
   CommunityStats,
+  ComparedCity,
   DailyPlan,
   HouseholdProfile,
   Language,
 } from "@/lib/types";
 import { calculateSmogBudget } from "@/lib/impact/engine";
+import { LocationSwitcher } from "@/components/LocationSwitcher";
+import { HealthGuidanceCard } from "@/components/HealthGuidanceCard";
+import { CityComparison, type CityAqEntry } from "@/components/CityComparison";
+import { AirTrendChart } from "@/components/AirTrendChart";
+import { PlanVoiceButton } from "@/components/PlanVoiceButton";
 
-type View = "today" | "library" | "impact" | "community" | "settings";
+const AirQualityMap = dynamic(() => import("@/components/AirQualityMap"), {
+  ssr: false,
+  loading: () => (
+    <section className="mt-4 rounded-xl border border-[#e7ece8] bg-white p-4 sm:p-5">
+      <div className="flex h-[320px] items-center justify-center rounded-lg border border-[#dfe6e1] bg-[#f8faf8] text-[11px] text-[#7e8b87] sm:h-[380px]">
+        Loading map…
+      </div>
+    </section>
+  ),
+});
+
+type View = "today" | "compare" | "library" | "impact" | "community" | "settings";
 type SettingsTab = "profile" | "alerts" | "privacy";
 type GuideFilter = "all" | "indoor" | "low_cost" | "family";
 
 const copy = {
   en: {
     today: "Today",
+    compare: "Compare",
     library: "Hack library",
     impact: "Your impact",
     community: "Community",
@@ -117,6 +137,7 @@ const copy = {
   },
   hi: {
     today: "आज",
+    compare: "तुलना",
     library: "घरेलू सुझाव",
     impact: "आपका असर",
     community: "समुदाय",
@@ -400,19 +421,59 @@ export default function Home() {
   const [communityFeedback, setCommunityFeedback] = useState<{ text: string; isError?: boolean } | null>(null);
   const [clientNow, setClientNow] = useState<Date | null>(null);
 
+  // City comparison state (up to 3 cities)
+  const [comparedCities, setComparedCities] = useState<ComparedCity[]>([]);
+  const [comparedData, setComparedData] = useState<Record<string, CityAqEntry>>({});
+  const [compareRefreshTick, setCompareRefreshTick] = useState(0);
+
+  // Hourly analytics trends state (past 24h & next 48h)
+  const [trends, setTrends] = useState<AirTrendData | null>(null);
+  const [trendsLoading, setTrendsLoading] = useState(false);
+  const [trendsRefreshTick, setTrendsRefreshTick] = useState(0);
+
   const t = copy[profile.language];
 
   useEffect(() => {
     setClientNow(new Date());
     try {
       const saved = localStorage.getItem("airnest-profile-v1");
+      const savedLocRaw = localStorage.getItem("airnest-location-v1");
+      const savedLoc = savedLocRaw
+        ? (JSON.parse(savedLocRaw) as { city?: string; latitude?: number; longitude?: number })
+        : null;
+      const hasValidSavedLoc =
+        savedLoc &&
+        typeof savedLoc.city === "string" &&
+        savedLoc.city.trim().length > 0 &&
+        Number.isFinite(savedLoc.latitude) &&
+        Number.isFinite(savedLoc.longitude);
+
       if (saved) {
         const p = JSON.parse(saved) as HouseholdProfile;
         if (p && typeof p.city === "string" && Array.isArray(p.members) && p.members.length > 0) {
-          setProfile(p);
+          setProfile(
+            hasValidSavedLoc
+              ? {
+                  ...p,
+                  city: savedLoc!.city!,
+                  latitude: savedLoc!.latitude!,
+                  longitude: savedLoc!.longitude!,
+                }
+              : p
+          );
         }
       } else {
-        setProfile((current) => ({ ...current, id: crypto.randomUUID() }));
+        setProfile((current) => ({
+          ...current,
+          id: crypto.randomUUID(),
+          ...(hasValidSavedLoc
+            ? {
+                city: savedLoc!.city!,
+                latitude: savedLoc!.latitude!,
+                longitude: savedLoc!.longitude!,
+              }
+            : {}),
+        }));
         setEditing(true);
       }
       const lastPlan = localStorage.getItem("airnest-plan-v1");
@@ -423,6 +484,24 @@ export default function Home() {
       const savedThreshold = localStorage.getItem("airnest-aqi-threshold-v1");
       if (savedThreshold && Number.isFinite(Number(savedThreshold))) {
         setAqiAlertThreshold(Number(savedThreshold));
+      }
+      const savedCompare = localStorage.getItem("airnest-compare-v1");
+      if (savedCompare) {
+        const parsedCompare = JSON.parse(savedCompare) as ComparedCity[];
+        if (Array.isArray(parsedCompare)) {
+          setComparedCities(
+            parsedCompare
+              .filter(
+                (c) =>
+                  c &&
+                  typeof c.id === "string" &&
+                  typeof c.city === "string" &&
+                  Number.isFinite(c.latitude) &&
+                  Number.isFinite(c.longitude)
+              )
+              .slice(0, 3)
+          );
+        }
       }
     } catch {
       setEditing(true);
@@ -545,6 +624,126 @@ export default function Home() {
     if (view !== "community") return;
     fetchCommunity();
   }, [view, fetchCommunity]);
+
+  useEffect(() => {
+    if (!profileReady) return;
+    let ignore = false;
+    setTrendsLoading(true);
+    fetch(`/api/aqi/trends?lat=${profile.latitude}&lon=${profile.longitude}`, { cache: "no-store" })
+      .then((res) => {
+        if (!res.ok) throw new Error("trends unavailable");
+        return res.json() as Promise<AirTrendData>;
+      })
+      .then((data) => {
+        if (!ignore) setTrends(data);
+      })
+      .catch(() => {
+        if (!ignore) {
+          setTrends({ sourceStatus: "unavailable", currentTime: null, points: [], past24h: [], next48h: [] });
+        }
+      })
+      .finally(() => {
+        if (!ignore) setTrendsLoading(false);
+      });
+    return () => {
+      ignore = true;
+    };
+  }, [profileReady, profile.latitude, profile.longitude, refreshTick, trendsRefreshTick]);
+
+  const fetchCityAq = useCallback(async (city: ComparedCity): Promise<[string, CityAqEntry]> => {
+    try {
+      const res = await fetch(`/api/aqi?lat=${city.latitude}&lon=${city.longitude}`, { cache: "no-store" });
+      if (!res.ok) throw new Error("fetch failed");
+      const payload = (await res.json()) as AirQualityData & { data?: AirQualityData };
+      const data = payload.data ?? payload;
+      return [
+        city.id,
+        {
+          loading: false,
+          data,
+          error: data.sourceStatus === "unavailable" || data.aqi === null,
+        },
+      ];
+    } catch {
+      return [city.id, { loading: false, data: null, error: true }];
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!profileReady || comparedCities.length === 0) return;
+    let ignore = false;
+    setComparedData((prev) => {
+      const next: Record<string, CityAqEntry> = {};
+      for (const c of comparedCities) {
+        next[c.id] = {
+          loading: true,
+          data: prev[c.id]?.data ?? null,
+          error: false,
+        };
+      }
+      return next;
+    });
+    Promise.allSettled(comparedCities.map((c) => fetchCityAq(c))).then((settled) => {
+      if (ignore) return;
+      setComparedData((prev) => {
+        const next: Record<string, CityAqEntry> = { ...prev };
+        settled.forEach((result, idx) => {
+          const city = comparedCities[idx];
+          if (!city) return;
+          if (result.status === "fulfilled") {
+            const [id, entry] = result.value;
+            next[id] = entry;
+          } else {
+            next[city.id] = { loading: false, data: null, error: true };
+          }
+        });
+        return next;
+      });
+    });
+    return () => {
+      ignore = true;
+    };
+  }, [profileReady, comparedCities, compareRefreshTick, fetchCityAq]);
+
+  function handleAddComparedCity(city: ComparedCity) {
+    setComparedCities((prev) => {
+      if (prev.length >= 3) return prev;
+      if (prev.some((c) => c.id === city.id)) return prev;
+      const next = [...prev, city];
+      try {
+        localStorage.setItem("airnest-compare-v1", JSON.stringify(next));
+      } catch {
+        // Ignore storage errors.
+      }
+      return next;
+    });
+  }
+
+  function handleRemoveComparedCity(id: string) {
+    setComparedCities((prev) => {
+      const next = prev.filter((c) => c.id !== id);
+      try {
+        localStorage.setItem("airnest-compare-v1", JSON.stringify(next));
+      } catch {
+        // Ignore storage errors.
+      }
+      return next;
+    });
+    setComparedData((prev) => {
+      const next = { ...prev };
+      delete next[id];
+      return next;
+    });
+  }
+
+  async function handleRetryComparedCity(city: ComparedCity) {
+    setComparedData((prev) => ({
+      ...prev,
+      [city.id]: { loading: true, data: prev[city.id]?.data ?? null, error: false },
+    }));
+    const [id, entry] = await fetchCityAq(city);
+    setComparedData((prev) => ({ ...prev, [id]: entry }));
+  }
 
   const actions = plan?.routine ?? [];
   const completed = actions.filter((a) => a.completed).length;
@@ -851,6 +1050,7 @@ export default function Home() {
 
   const menu: { id: View; icon: string }[] = [
     { id: "today", icon: "◷" },
+    { id: "compare", icon: "⇄" },
     { id: "library", icon: "⌂" },
     { id: "impact", icon: "↗" },
     { id: "community", icon: "♧" },
@@ -934,10 +1134,22 @@ export default function Home() {
             <strong>{navLabel(view)}</strong>
           </div>
           <div className="top-tools">
-            <span className="location-tag">
-              <i />
-              {profile.city}
-            </span>
+            <LocationSwitcher
+              city={profile.city}
+              language={profile.language}
+              onSelectLocation={(loc) => {
+                setProfile((prev) => {
+                  const next = { ...prev, ...loc };
+                  try {
+                    localStorage.setItem("airnest-profile-v1", JSON.stringify(next));
+                    localStorage.setItem("airnest-location-v1", JSON.stringify(loc));
+                  } catch {
+                    // Ignore storage quota/private browsing errors.
+                  }
+                  return next;
+                });
+              }}
+            />
             <button
               className="icon-button"
               aria-label="Edit household profile"
@@ -1144,9 +1356,17 @@ export default function Home() {
                   </div>
                   <h2>{t.plan}</h2>
                 </div>
-                <button className="view-all" onClick={() => setView("impact")}>
-                  See your impact <span>↗</span>
-                </button>
+                <div className="flex flex-wrap items-center gap-3">
+                  <PlanVoiceButton
+                    city={profile.city}
+                    aqi={aq?.aqi ?? null}
+                    actions={actions}
+                    language={profile.language}
+                  />
+                  <button className="view-all" onClick={() => setView("impact")}>
+                    {profile.language === "hi" ? "असर देखें" : "See your impact"} <span>↗</span>
+                  </button>
+                </div>
               </div>
 
               {primary && (
@@ -1234,10 +1454,72 @@ export default function Home() {
                   →
                 </button>
               </div>
+              <HealthGuidanceCard
+                aqi={aq?.aqi ?? null}
+                profile={profile}
+                language={profile.language}
+              />
               <p className="footnote">
                 * Estimates are directional, based on the available readings and assumptions. They are not personal
                 exposure measurements.
               </p>
+            </>
+          )}
+
+          {view === "compare" && (
+            <>
+              <div className="page-heading simple-heading">
+                <div>
+                  <div className="eyebrow">
+                    {profile.language === "hi" ? "शहर तुलना व मानचित्र" : "AIRNEST CITY EXPLORER"}
+                  </div>
+                  <h1>
+                    {profile.language === "hi" ? "शहरों की वायु गुणवत्ता तुलना" : "Compare city air quality"}
+                  </h1>
+                  <p>
+                    {profile.language === "hi"
+                      ? "एक साथ कई शहरों के Open-Meteo माप देखें और तुलना करें।"
+                      : "Check live Open-Meteo AQI, PM₂.₅, and PM₁₀ readings across up to three cities."}
+                  </p>
+                </div>
+              </div>
+              <CityComparison
+                activeLocation={{
+                  city: profile.city,
+                  latitude: profile.latitude,
+                  longitude: profile.longitude,
+                }}
+                comparedCities={comparedCities}
+                comparedData={comparedData}
+                onAddCity={handleAddComparedCity}
+                onRemoveCity={handleRemoveComparedCity}
+                onRetryCity={handleRetryComparedCity}
+                onRefreshAll={() => setCompareRefreshTick((n) => n + 1)}
+                language={profile.language}
+              />
+              <AirQualityMap
+                activeLocation={{
+                  city: profile.city,
+                  latitude: profile.latitude,
+                  longitude: profile.longitude,
+                }}
+                activeAq={aq}
+                comparedCities={comparedCities}
+                comparedData={comparedData}
+                onSelectLocation={(loc) => {
+                  setProfile((prev) => {
+                    const next = { ...prev, ...loc };
+                    try {
+                      localStorage.setItem("airnest-profile-v1", JSON.stringify(next));
+                      localStorage.setItem("airnest-location-v1", JSON.stringify(loc));
+                    } catch {
+                      // Ignore storage quota errors.
+                    }
+                    return next;
+                  });
+                }}
+                language={profile.language}
+              />
             </>
           )}
 
@@ -1423,6 +1705,14 @@ export default function Home() {
                     : "Only today's completed actions are stored on this device. Sign in under Settings to persist 7-day trends."}
                 </p>
               </article>
+              <AirTrendChart
+                trends={trends}
+                loading={trendsLoading}
+                onRetry={() => setTrendsRefreshTick((n) => n + 1)}
+                currentPm25={aq?.pm2_5 ?? null}
+                smogBudget={smogBudget}
+                language={profile.language}
+              />
               <article className="assumption-card">
                 <div className="assumption-symbol">ⓘ</div>
                 <div>
@@ -1884,10 +2174,18 @@ export default function Home() {
                             type="button"
                             className="danger-button"
                             onClick={() => {
-                              localStorage.removeItem("airnest-profile-v1");
-                              localStorage.removeItem("airnest-plan-v1");
-                              localStorage.removeItem("airnest-aqi-threshold-v1");
+                              try {
+                                localStorage.removeItem("airnest-profile-v1");
+                                localStorage.removeItem("airnest-location-v1");
+                                localStorage.removeItem("airnest-plan-v1");
+                                localStorage.removeItem("airnest-aqi-threshold-v1");
+                                localStorage.removeItem("airnest-compare-v1");
+                              } catch {
+                                // Ignore storage errors.
+                              }
                               setProfile({ ...defaultProfile, id: crypto.randomUUID() });
+                              setComparedCities([]);
+                              setComparedData({});
                               setPlan(null);
                               setResetConfirm(false);
                               setEditing(true);

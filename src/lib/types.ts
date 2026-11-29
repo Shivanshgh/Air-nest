@@ -21,7 +21,22 @@ export interface HouseholdProfile {
   members: HouseholdMember[];
 }
 
-export interface ForecastPoint { time: string; pm2_5: number | null; }
+export interface GeoLocationResult {
+  name: string;
+  admin1?: string;
+  country?: string;
+  latitude: number;
+  longitude: number;
+}
+
+export interface ComparedCity {
+  id: string;
+  city: string;
+  latitude: number;
+  longitude: number;
+}
+
+export interface ForecastPoint { time: string; pm2_5: number | null; us_aqi?: number | null; }
 export interface ForecastData { points: ForecastPoint[]; }
 
 export interface AirQualityData {
@@ -32,6 +47,20 @@ export interface AirQualityData {
   sourceStatus: AQISourceStatus;
   observedAt: string | null;
   forecast: ForecastData;
+}
+
+export interface AirTrendPoint {
+  time: string;
+  pm2_5: number | null;
+  us_aqi: number | null;
+}
+
+export interface AirTrendData {
+  sourceStatus: "live" | "cached" | "unavailable";
+  currentTime: string | null;
+  points: AirTrendPoint[];
+  past24h: AirTrendPoint[];
+  next48h: AirTrendPoint[];
 }
 
 export interface ImpactNumbers {

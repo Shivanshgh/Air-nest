@@ -1,8 +1,11 @@
-import type { AirQualityData, ForecastPoint } from "@/lib/types";
+import type { AirQualityData, AirTrendData, AirTrendPoint, ForecastPoint } from "@/lib/types";
 
 const CACHE_MS = 15 * 60 * 1000;
 type CacheEntry = { at: number; value: AirQualityData };
 const cache = new Map<string, CacheEntry>();
+
+type TrendCacheEntry = { at: number; value: AirTrendData };
+const trendsCache = new Map<string, TrendCacheEntry>();
 
 export function aqiCategory(value: number | null): string {
   if (value === null) return "Unavailable";
@@ -16,6 +19,10 @@ export function aqiCategory(value: number | null): string {
 
 function unavailable(): AirQualityData {
   return { aqi: null, category: "Unavailable", pm2_5: null, pm10: null, sourceStatus: "unavailable", observedAt: null, forecast: { points: [] } };
+}
+
+function unavailableTrends(): AirTrendData {
+  return { sourceStatus: "unavailable", currentTime: null, points: [], past24h: [], next48h: [] };
 }
 
 export async function getAirQuality(latitude: number, longitude: number): Promise<AirQualityData> {
@@ -44,6 +51,69 @@ export async function getAirQuality(latitude: number, longitude: number): Promis
   } catch {
     if (cached) return { ...cached.value, sourceStatus: "cached" };
     return unavailable();
+  }
+}
+
+export async function getAirQualityTrends(latitude: number, longitude: number): Promise<AirTrendData> {
+  const key = `${latitude.toFixed(3)},${longitude.toFixed(3)}`;
+  const cached = trendsCache.get(key);
+  if (cached && Date.now() - cached.at < CACHE_MS) {
+    return { ...cached.value, sourceStatus: "cached" };
+  }
+  try {
+    const url = new URL("https://air-quality-api.open-meteo.com/v1/air-quality");
+    url.search = new URLSearchParams({
+      latitude: String(latitude),
+      longitude: String(longitude),
+      current: "us_aqi,pm2_5",
+      hourly: "pm2_5,us_aqi",
+      past_hours: "24",
+      forecast_hours: "48",
+      timezone: "auto",
+    }).toString();
+    const response = await fetch(url, { next: { revalidate: 900 }, signal: AbortSignal.timeout(8000) });
+    if (!response.ok) throw new Error(`Open-Meteo returned ${response.status}`);
+    const raw = (await response.json()) as {
+      current?: { time?: string };
+      hourly?: { time?: string[]; pm2_5?: (number | null)[]; us_aqi?: (number | null)[] };
+    };
+    const times = raw.hourly?.time ?? [];
+    if (times.length === 0) throw new Error("Hourly trend data missing");
+
+    const points: AirTrendPoint[] = times.map((time, index) => ({
+      time,
+      pm2_5: finiteOrNull(raw.hourly?.pm2_5?.[index]),
+      us_aqi: finiteOrNull(raw.hourly?.us_aqi?.[index]),
+    }));
+
+    const currentTime = typeof raw.current?.time === "string" ? raw.current.time : null;
+    const currentHourPrefix = currentTime ? currentTime.slice(0, 13) : null;
+
+    let past24h: AirTrendPoint[] = [];
+    let next48h: AirTrendPoint[] = [];
+
+    if (currentHourPrefix) {
+      past24h = points.filter((p) => p.time.slice(0, 13) <= currentHourPrefix).slice(-25);
+      next48h = points.filter((p) => p.time.slice(0, 13) >= currentHourPrefix).slice(0, 48);
+    }
+    if (past24h.length === 0 && next48h.length === 0) {
+      const splitIdx = Math.min(24, points.length);
+      past24h = points.slice(0, splitIdx);
+      next48h = points.slice(Math.max(0, splitIdx - 1), splitIdx + 47);
+    }
+
+    const value: AirTrendData = {
+      sourceStatus: "live",
+      currentTime,
+      points,
+      past24h,
+      next48h,
+    };
+    trendsCache.set(key, { at: Date.now(), value });
+    return value;
+  } catch {
+    if (cached) return { ...cached.value, sourceStatus: "cached" };
+    return unavailableTrends();
   }
 }
 
