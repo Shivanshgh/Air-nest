@@ -3,6 +3,7 @@
 A calm, household-focused air-quality planner that turns live Open-Meteo pollution readings into clear, deterministic daily actions.
 
 **Live demo:** https://air-nest-8yhy.onrender.com
+
 Off campus - 4E5664
 
 ## Problem statement
