@@ -26,6 +26,7 @@ import type {
   HouseholdProfile,
   Language,
   SmogBudget,
+  UnavailableReason,
 } from "@/lib/types";
 import { PlanVoiceButton } from "@/components/PlanVoiceButton";
 
@@ -33,16 +34,26 @@ const copy = {
   en: {
     today: "Today",
     live: "Live Open-Meteo",
+    liveDirect: "Live (direct)",
     cached: "Cached reading",
+    stale: "Stale cache",
+    staleNotice: "Live upstream refresh failed, so an earlier cached Open-Meteo reading is shown.",
     unavailable: "Unavailable",
     loading: "Updating air quality…",
     updated: "Updated",
     noTimestamp: "Awaiting observation time",
     refresh: "Refresh",
-    retry: "Try again",
+    retry: "Retry",
     offline: "Showing your last cached daily plan for offline continuity.",
     noData: "Live Open-Meteo readings are unavailable right now.",
     based: "AirNest never invents pollution numbers when upstream data cannot be reached.",
+    reasons: {
+      rate_limited: "Open-Meteo temporarily rate-limited requests from this connection. Please retry in a moment.",
+      timeout: "Open-Meteo took too long to respond (timed out after 10 seconds).",
+      network: "Could not reach Open-Meteo over the network. Check your connection and retry.",
+      bad_response: "Open-Meteo returned an unexpected or incomplete response for this location.",
+      invalid_coordinates: "Selected coordinates are invalid. Choose a valid city or use your current location.",
+    } as Record<UnavailableReason, string>,
     alertBanner: "Outdoor US AQI exceeds your threshold",
     aqiCenterpieceLabel: "Current US AQI",
     scaleNote: "US EPA AQI scale (0–500)",
@@ -88,16 +99,26 @@ const copy = {
   hi: {
     today: "आज",
     live: "लाइव Open-Meteo",
+    liveDirect: "लाइव (डायरेक्ट)",
     cached: "कैश्ड माप",
+    stale: "पुराना कैश्ड माप",
+    staleNotice: "लाइव रीफ्रेश विफल रहा, इसलिए पिछला सहेजा गया Open-Meteo माप दिखाया जा रहा है।",
     unavailable: "अनुपलब्ध",
     loading: "वायु गुणवत्ता अपडेट हो रही है…",
     updated: "अपडेट",
     noTimestamp: "माप समय उपलब्ध नहीं",
     refresh: "रीफ्रेश",
-    retry: "फिर कोशिश करें",
+    retry: "पुनः प्रयास करें",
     offline: "ऑफ़लाइन उपयोग के लिए आपकी पिछली सहेजी गई योजना दिखाई जा रही है।",
     noData: "अभी Open-Meteo से लाइव माप उपलब्ध नहीं हैं।",
     based: "डेटा उपलब्ध न होने पर AirNest कभी भी काल्पनिक प्रदूषण संख्या नहीं दिखाता।",
+    reasons: {
+      rate_limited: "Open-Meteo ने अभी अनुरोध सीमित कर दिए हैं। कृपया कुछ क्षण बाद पुनः प्रयास करें।",
+      timeout: "Open-Meteo से उत्तर मिलने में बहुत समय लगा (10 सेकंड में टाइमआउट)।",
+      network: "नेटवर्क के कारण Open-Meteo से संपर्क नहीं हो सका। कनेक्शन जाँचकर पुनः प्रयास करें।",
+      bad_response: "Open-Meteo से इस स्थान के लिए अधूरा या अमान्य उत्तर मिला।",
+      invalid_coordinates: "चुने गए निर्देशांक अमान्य हैं। कृपया सही शहर चुनें या अपनी लोकेशन उपयोग करें।",
+    } as Record<UnavailableReason, string>,
     alertBanner: "बाहरी US AQI आपकी तय सीमा से अधिक है",
     aqiCenterpieceLabel: "वर्तमान US AQI",
     scaleNote: "US EPA AQI पैमाना (0–500)",
@@ -274,13 +295,34 @@ export function TodayOverview({
             <CloudOff className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
             <div>
               <strong className="font-semibold">{t.noData}</strong>
-              <p className="mt-0.5 text-[12px] text-[#9b604e]">{t.based}</p>
+              <p className="mt-0.5 text-[12px] text-[#9b604e]">
+                {aq?.reason ? t.reasons[aq.reason] : t.based}
+              </p>
             </div>
           </div>
           <button
             type="button"
             onClick={onRefresh}
             className="min-h-[38px] rounded-xl border border-[#e7c7b9] bg-white px-3.5 py-1.5 text-[12px] font-semibold text-[#8d4935] hover:bg-[#fcf0eb]"
+          >
+            {t.retry}
+          </button>
+        </div>
+      )}
+
+      {!loading && aq?.sourceStatus === "stale" && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#e7dfc8] bg-[#faf7ee] px-4 py-3 text-[12px] text-[#786538]">
+          <div className="flex items-center gap-2.5">
+            <Clock className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>
+              {t.staleNotice}
+              {aq.observedAt ? ` (${t.updated} ${shortTime(aq.observedAt)})` : ""}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={onRefresh}
+            className="min-h-[34px] rounded-lg border border-[#dfd2ae] bg-white px-3 py-1 text-[11px] font-semibold text-[#786538] hover:bg-[#f6efd9]"
           >
             {t.retry}
           </button>
@@ -372,9 +414,13 @@ export function TodayOverview({
                   <span>
                     {aq?.sourceStatus === "live"
                       ? t.live
-                      : aq?.sourceStatus === "cached"
-                        ? t.cached
-                        : t.unavailable}
+                      : aq?.sourceStatus === "live (direct)"
+                        ? t.liveDirect
+                        : aq?.sourceStatus === "cached"
+                          ? t.cached
+                          : aq?.sourceStatus === "stale"
+                            ? t.stale
+                            : t.unavailable}
                   </span>
                   <span aria-hidden="true">·</span>
                   <span>{t.scaleNote}</span>

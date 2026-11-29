@@ -13,24 +13,34 @@ AirNest is a mobile-first household air-quality planner. AQI, PM2.5, PM10, and h
 
 ## Data and assumptions
 
-- `/api/aqi?lat=<latitude>&lon=<longitude>` returns `AirQualityData` directly. It uses US AQI and PM2.5/PM10 from Open-Meteo and caches successful results for 15 minutes. `sourceStatus` distinguishes live, cached, and unavailable readings.
-- `/api/aqi/trends?lat=<latitude>&lon=<longitude>` returns Open-Meteo hourly `us_aqi` and `pm2_5` (`past_hours=24`, `forecast_hours=48`, `timezone=auto`) with the same 15-minute cache and `unavailable` fallback.
+- `/api/aqi?lat=<latitude>&lon=<longitude>` returns `AirQualityData` directly. It validates coordinates (`-90..90`, `-180..180`), reads US AQI, PM2.5, and PM10 from Open-Meteo (`air-quality-api.open-meteo.com`, `cache: "no-store"`, 10s timeout, up to 2 retries with exponential backoff on network/429/5xx), and caches results in memory for 15 minutes (`cached`). If upstream fails while an older cache entry within 6 hours exists, it returns `sourceStatus: "stale"` with the original observation timestamp; otherwise it returns `sourceStatus: "unavailable"` with a machine-readable `reason` (`rate_limited`, `timeout`, `network`, `bad_response`, `invalid_coordinates`). When `/api/aqi` returns `unavailable`, the browser automatically attempts a direct CORS request to Open-Meteo and displays `live (direct)`.
+- `/api/health/upstream` is a diagnostic endpoint calling Open-Meteo for `lat=28.41&lon=77.31` and returning `{ ok, status, elapsedMs, error, urlHost }` without secrets.
+- `/api/aqi/trends?lat=<latitude>&lon=<longitude>` returns Open-Meteo hourly `us_aqi` and `pm2_5` (`past_hours=24`, `forecast_hours=48`, `timezone=auto`) with the same 15-minute cache, 6-hour `stale` fallback, browser fallback, and `unavailable` `reason`.
 - `/api/geocode?name=<query>&count=<n>` proxies Open-Meteo Geocoding (`geocoding-api.open-meteo.com`) with city, region (`admin1`), and country fields.
-- `/api/plan` accepts `{ "profile": HouseholdProfile, "language": "en" | "hi" }` and returns `DailyPlan` directly. It caches one plan per profile per UTC day. Rule-based actions remain available without credentials.
+- `/api/plan` accepts `{ "profile": HouseholdProfile, "aqi"?: AirQualityData, "language": "en" | "hi" }` and returns `DailyPlan` directly. It caches one plan per profile per UTC day and falls back to validated `live (direct)` client AQI if server-side Open-Meteo is unavailable. Rule-based actions remain available without credentials.
 - Claude copy enrichment is optional. Set both `ANTHROPIC_API_KEY` and `ANTHROPIC_MODEL` to enable it. The model can only rewrite action text; the validator rejects generated numeric claims, IDs outside the supplied plan, malformed output, and overly long text. On any failure the deterministic plan is returned.
 - CO₂ commute estimate assumes one 5 km trip and indicative average factors of 0.192 kg/passenger-km for a car and 0.041 for metro. Actual trip distance, occupancy, and grid mix vary. PM2.5 avoidance estimates assume one person-hour outdoors avoided and indoor concentration at 50% of outdoor concentration. The Smog Budget compares modeled 1-hour outdoor burden (`PM₂.₅ × 1h`) against an illustrative 100 µg·h/m³ reference scale. These are planning estimates, not personal exposure or medical measurements. Every estimate carries its basis in `impact.basis`.
 - Map tiles are served from OpenStreetMap (`https://tile.openstreetmap.org`) without an API key; tile requests carry standard OpenStreetMap attribution.
 - The in-memory store is a local/demo fallback; persistent cloud storage uses Supabase (`supabase/schema.sql` and `supabase/community.sql`) with Row-Level Security when configured.
 
+## Production deployment (Render)
+
+`next.config.ts` uses `output: "standalone"`. After `next build`, `package.json`'s `postbuild` script copies `public/` and `.next/static/` into `.next/standalone/`.
+
+- **Build command:** `npm install && npm run build`
+- **Start command:** `npm start` (executes `HOSTNAME=0.0.0.0 node .next/standalone/server.js`, automatically using Render's `PORT`)
+- **Required env vars:** None for core AQI/weather/geocoding/rule-based plans (`PORT` is injected automatically by Render).
+- **Optional env vars:** `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL`, `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`.
+
 ## Supabase
 
 Apply `supabase/schema.sql` and `supabase/community.sql` in the Supabase SQL editor, then configure authenticated access in the application before storing real household data. Keep service-role credentials server-side and never expose individual member or vulnerability fields in community aggregates.
 
-## Manual test checklist
+## Test checklist
 
-1. **City Search & Location**: Click the active location pill in the top header -> search `"Mumbai"` (verify debounced results show city, state/region, and country) -> select a result -> confirm header, Today AQI, and `/api/aqi` update and survive a page reload. Test `"Use my location"` (permission granted vs denied shows clear error without crashing).
-2. **Health Guidance**: On the Today view, verify the Health Guidance card displays the matching US AQI band pill and lists household-matching groups (`Children`, `Older adults`, `Asthma & respiratory`, or `Everyone else`) with `"In your household"` badge, plus Outdoor activity, Masks, Windows & purifier rows, and the non-medical-advice note. Switch `EN` <-> `हि` and confirm all strings translate.
-3. **City Comparison**: Open the **Compare** tab -> add up to 3 cities -> verify parallel loading, US AQI, band color/label, PM₂.₅, PM₁₀, and `"Best right now"` / `"Worst right now"` markers -> verify searching/adding a 4th city is blocked -> verify mobile stacked cards (`<768px`) and desktop table (`>=768px`) -> confirm removing a city and refreshing survive reload.
-4. **Analytics**: Open **Your impact** -> scroll to **Past 24h & next 48h outlook** -> toggle `Past 24h`, `72h view`, `Next 48h` and `US AQI` / `PM₂.₅` -> verify `"Now"` marker, min/avg/max values, hover/focus point readout, and the deterministic 24h cleanest outdoor window + 100 µg·h/m³ Smog Budget insight.
-5. **Map**: Open **Compare** -> scroll to the Leaflet map -> verify OpenStreetMap attribution, colored markers for the active city and compared cities with AQI/PM₂.₅ popups -> click an arbitrary point on the map -> verify live `/api/aqi` fetch updates the clicked marker popup and readout bar (and `"Use this location"` updates the active city).
-6. **Voice Read-Aloud**: On **Today**, click `"Listen to plan"` (`"योजना सुनें"` in Hindi) -> verify browser reads today's plan in the matching language -> click `"Stop audio"` to cancel cleanly (or verify graceful notice in browsers without `speechSynthesis`).
+1. **Live site & upstream health**: Visit `/api/health/upstream` -> verify `{ ok: true, status: 200, urlHost: "air-quality-api.open-meteo.com" }`. Open `/` -> confirm **Today** shows live US AQI, PM₂.₅, PM₁₀, temperature, humidity, wind, and `Live Open-Meteo` (or `Live (direct)` if the server IP is rate-limited).
+2. **Invalid coordinates**: Call `/api/aqi?lat=999&lon=77.31` and `/api/aqi?lat=&lon=` -> confirm HTTP `400` with `{ error, reason: "invalid_coordinates" }`.
+3. **Simulated upstream failure (client fallback & error state)**: Block `/api/aqi` (or simulate 429/500) -> confirm browser falls back to Open-Meteo directly (`Live (direct)`) and updates bands, daily plan, and Smog Budget. Block both `/api/aqi` and `air-quality-api.open-meteo.com` -> confirm Today shows a friendly localized error message (`rate_limited`/`network`/`timeout`) and working `Retry` button without invented numbers.
+4. **Stale cache**: Populate server cache via `/api/aqi?lat=28.41&lon=77.31`, wait past 15m (within 6h) with upstream blocked -> confirm `/api/aqi` returns `sourceStatus: "stale"` with the preserved `observedAt` timestamp and Today displays the stale-cache banner.
+5. **Hindi UI**: Toggle `EN` -> `हि` in the top header -> confirm all status labels (`लाइव Open-Meteo`, `लाइव (डायरेक्ट)`, `पुराना कैश्ड माप`), error reasons, `पुनः प्रयास करें`, health guidance, daily plan, and navigation strings render in Hindi.
+

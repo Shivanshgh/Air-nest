@@ -32,7 +32,9 @@ const copy = {
     remove: "Remove",
     refreshAll: "Refresh all",
     live: "Live",
+    liveDirect: "Live (direct)",
     cached: "Cached",
+    stale: "Stale",
     colCity: "City",
     colAqi: "US AQI & Band",
     colPm25: "PM₂.₅ (µg/m³)",
@@ -64,7 +66,9 @@ const copy = {
     remove: "हटाएँ",
     refreshAll: "सभी रीफ्रेश करें",
     live: "लाइव",
+    liveDirect: "लाइव (डायरेक्ट)",
     cached: "कैश्ड",
+    stale: "पुराना",
     colCity: "शहर",
     colAqi: "US AQI व श्रेणी",
     colPm25: "PM₂.₅ (µg/m³)",
@@ -379,7 +383,15 @@ export function CityComparison({
                         {isActive && <span className="font-semibold text-[#1f4d3f]">{t.activeBadge}</span>}
                         {isActive && data && <span aria-hidden="true">·</span>}
                         {data && !isUnavailable && (
-                          <span>{data.sourceStatus === "cached" ? t.cached : t.live}</span>
+                          <span>
+                            {data.sourceStatus === "live (direct)"
+                              ? t.liveDirect
+                              : data.sourceStatus === "stale"
+                                ? t.stale
+                                : data.sourceStatus === "cached"
+                                  ? t.cached
+                                  : t.live}
+                          </span>
                         )}
                         {isBest && (
                           <span className="inline-flex items-center gap-1 font-semibold text-[#1f4d3f]">
@@ -483,7 +495,17 @@ export function CityComparison({
                         <div className="font-semibold text-[#1a2421]">{city.city}</div>
                         <div className="mt-0.5 text-[11px] text-[#64746e] tabular-nums">
                           {isActive ? t.activeBadge : `${city.latitude.toFixed(2)}, ${city.longitude.toFixed(2)}`}
-                          {data && !isUnavailable ? ` · ${data.sourceStatus === "cached" ? t.cached : t.live}` : ""}
+                          {data && !isUnavailable
+                            ? ` · ${
+                                data.sourceStatus === "live (direct)"
+                                  ? t.liveDirect
+                                  : data.sourceStatus === "stale"
+                                    ? t.stale
+                                    : data.sourceStatus === "cached"
+                                      ? t.cached
+                                      : t.live
+                              }`
+                            : ""}
                         </div>
                       </td>
                       <td className="px-3 py-3.5">

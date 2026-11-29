@@ -13,20 +13,26 @@ export async function POST(request: NextRequest) {
   } catch {
     return NextResponse.json({ error: "Invalid JSON." }, { status: 400 });
   }
-  const profile = body && typeof body === "object" ? (body as { profile?: unknown }).profile : undefined;
+  const bodyObj = body && typeof body === "object" ? (body as { profile?: unknown; aqi?: unknown }) : {};
+  const profile = bodyObj.profile;
   if (!validProfile(profile)) {
     return NextResponse.json({ error: "A valid household profile is required." }, { status: 400 });
   }
 
+  const clientAq = isValidClientAirQuality(bodyObj.aqi) ? bodyObj.aqi : null;
   const today = new Date().toISOString().slice(0, 10);
   const cacheKey = planCacheKey(profile, today);
   const existing = store.plans.get(cacheKey);
-  if (existing) {
+  if (existing && (existing.smogBudget.baselineExposure !== null || !clientAq)) {
     const completedIds = await loadCompletedIds(request, profile.id, today);
     return NextResponse.json(withCompletions(existing, completedIds), { headers: { "Cache-Control": "no-store" } });
   }
 
-  const air = await getAirQuality(profile.latitude, profile.longitude);
+  const serverAir = await getAirQuality(profile.latitude, profile.longitude);
+  const air =
+    serverAir.sourceStatus !== "unavailable" && serverAir.aqi !== null
+      ? serverAir
+      : clientAq ?? serverAir;
   const routine = createRulePlan(profile, air);
   const plan: DailyPlan = {
     date: today,
@@ -42,6 +48,17 @@ export async function POST(request: NextRequest) {
 
   const completedIds = await loadCompletedIds(request, profile.id, today);
   return NextResponse.json(withCompletions(enriched, completedIds), { headers: { "Cache-Control": "no-store" } });
+}
+
+function isValidClientAirQuality(value: unknown): value is import("@/lib/types").AirQualityData {
+  if (!value || typeof value !== "object") return false;
+  const v = value as Record<string, unknown>;
+  const validStatus =
+    v.sourceStatus === "live" ||
+    v.sourceStatus === "live (direct)" ||
+    v.sourceStatus === "cached" ||
+    v.sourceStatus === "stale";
+  return validStatus && typeof v.aqi === "number" && Number.isFinite(v.aqi);
 }
 
 async function loadCompletedIds(request: NextRequest, profileId: string, today: string): Promise<Set<string>> {

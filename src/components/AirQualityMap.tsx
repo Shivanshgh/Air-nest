@@ -5,6 +5,7 @@ import L from "leaflet";
 import { useEffect, useRef, useState } from "react";
 import { CheckCircle2, LocateFixed, Map as MapIcon } from "lucide-react";
 import { AQI_BANDS, getAqiBand } from "@/lib/aq-bands";
+import { fetchAirQualityWithFallback } from "@/lib/client/aq-direct";
 import type { AirQualityData, ComparedCity, Language } from "@/lib/types";
 import type { CityAqEntry } from "@/components/CityComparison";
 
@@ -138,13 +139,7 @@ export default function AirQualityMap({
       setClickedPoint({ latitude: lat, longitude: lon, loading: true, data: null, error: false });
 
       try {
-        const res = await fetch(`/api/aqi?lat=${lat}&lon=${lon}`, {
-          cache: "no-store",
-          signal: controller.signal,
-        });
-        if (!res.ok) throw new Error("AQI fetch failed");
-        const payload = (await res.json()) as AirQualityData & { data?: AirQualityData };
-        const data = payload.data ?? payload;
+        const data = await fetchAirQualityWithFallback(lat, lon, controller.signal);
         const isUnavailable = data.sourceStatus === "unavailable" || data.aqi === null;
         setClickedPoint({ latitude: lat, longitude: lon, loading: false, data, error: isUnavailable });
       } catch (err) {

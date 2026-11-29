@@ -1,5 +1,11 @@
 export type Language = "en" | "hi";
-export type AQISourceStatus = "live" | "cached" | "demo" | "unavailable";
+export type AQISourceStatus = "live" | "live (direct)" | "cached" | "stale" | "demo" | "unavailable";
+export type UnavailableReason =
+  | "rate_limited"
+  | "timeout"
+  | "network"
+  | "bad_response"
+  | "invalid_coordinates";
 export type Vulnerability = "child" | "older_adult" | "asthma" | "heart_lung";
 
 export interface HouseholdMember {
@@ -48,6 +54,7 @@ export interface AirQualityData {
   humidityPercent?: number | null;
   windSpeedKmh?: number | null;
   sourceStatus: AQISourceStatus;
+  reason?: UnavailableReason;
   observedAt: string | null;
   forecast: ForecastData;
 }
@@ -59,7 +66,8 @@ export interface AirTrendPoint {
 }
 
 export interface AirTrendData {
-  sourceStatus: "live" | "cached" | "unavailable";
+  sourceStatus: "live" | "cached" | "stale" | "unavailable";
+  reason?: UnavailableReason;
   currentTime: string | null;
   points: AirTrendPoint[];
   past24h: AirTrendPoint[];

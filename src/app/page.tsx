@@ -27,6 +27,7 @@ import type {
   Language,
 } from "@/lib/types";
 import { calculateSmogBudget } from "@/lib/impact/engine";
+import { fetchAirQualityWithFallback, fetchTrendsWithFallback } from "@/lib/client/aq-direct";
 import { LocationSwitcher } from "@/components/LocationSwitcher";
 import { HealthGuidanceCard } from "@/components/HealthGuidanceCard";
 import { CityComparison, type CityAqEntry } from "@/components/CityComparison";
@@ -367,13 +368,13 @@ export default function Home() {
       setLoading(true);
       setError(false);
       try {
-        const res = await fetch(`/api/aqi?lat=${profile.latitude}&lon=${profile.longitude}`, { cache: "no-store" });
-        if (!res.ok) throw new Error("air data unavailable");
-        const payload = await res.json();
-        const data = (payload.data ?? payload) as AirQualityData;
+        const data = await fetchAirQualityWithFallback(profile.latitude, profile.longitude);
         if (!ignore) {
           setAq(data);
           setOffline(false);
+          if (data.sourceStatus === "unavailable") {
+            setError(true);
+          }
         }
         const headers: Record<string, string> = { "Content-Type": "application/json" };
         if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
@@ -434,17 +435,20 @@ export default function Home() {
     if (!profileReady) return;
     let ignore = false;
     setTrendsLoading(true);
-    fetch(`/api/aqi/trends?lat=${profile.latitude}&lon=${profile.longitude}`, { cache: "no-store" })
-      .then((res) => {
-        if (!res.ok) throw new Error("trends unavailable");
-        return res.json() as Promise<AirTrendData>;
-      })
+    fetchTrendsWithFallback(profile.latitude, profile.longitude)
       .then((data) => {
         if (!ignore) setTrends(data);
       })
       .catch(() => {
         if (!ignore) {
-          setTrends({ sourceStatus: "unavailable", currentTime: null, points: [], past24h: [], next48h: [] });
+          setTrends({
+            sourceStatus: "unavailable",
+            reason: "network",
+            currentTime: null,
+            points: [],
+            past24h: [],
+            next48h: [],
+          });
         }
       })
       .finally(() => {
@@ -457,10 +461,7 @@ export default function Home() {
 
   const fetchCityAq = useCallback(async (city: ComparedCity): Promise<[string, CityAqEntry]> => {
     try {
-      const res = await fetch(`/api/aqi?lat=${city.latitude}&lon=${city.longitude}`, { cache: "no-store" });
-      if (!res.ok) throw new Error("fetch failed");
-      const payload = (await res.json()) as AirQualityData & { data?: AirQualityData };
-      const data = payload.data ?? payload;
+      const data = await fetchAirQualityWithFallback(city.latitude, city.longitude);
       return [
         city.id,
         {
