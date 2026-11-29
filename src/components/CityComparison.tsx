@@ -28,12 +28,13 @@ const copy = {
     worstNow: "Worst right now",
     loading: "Loading…",
     unavailable: "Unavailable",
+    rateLimited: "Rate limited by Open-Meteo. Retry shortly.",
     retry: "Retry",
     remove: "Remove",
     refreshAll: "Refresh all",
-    live: "Live",
+    live: "Live (server)",
     liveDirect: "Live (direct)",
-    cached: "Cached",
+    cached: "Live (server)",
     stale: "Stale",
     colCity: "City",
     colAqi: "US AQI & Band",
@@ -62,13 +63,14 @@ const copy = {
     worstNow: "अभी सबसे खराब",
     loading: "लोड हो रहा है…",
     unavailable: "अनुपलब्ध",
+    rateLimited: "Open-Meteo ने अनुरोध सीमित किए। कुछ क्षण बाद प्रयास करें।",
     retry: "पुनः प्रयास",
     remove: "हटाएँ",
     refreshAll: "सभी रीफ्रेश करें",
-    live: "लाइव",
+    live: "लाइव (सर्वर)",
     liveDirect: "लाइव (डायरेक्ट)",
-    cached: "कैश्ड",
-    stale: "पुराना",
+    cached: "लाइव (सर्वर)",
+    stale: "पुराना डेटा",
     colCity: "शहर",
     colAqi: "US AQI व श्रेणी",
     colPm25: "PM₂.₅ (µg/m³)",
@@ -419,7 +421,7 @@ export function CityComparison({
                     <div className="mt-3 h-14 animate-pulse rounded-lg bg-[#edf1ee]" />
                   ) : isUnavailable ? (
                     <div className="mt-3 flex items-center justify-between gap-2 rounded-xl border border-[#f0d9cf] bg-[#fdf6f3] px-3.5 py-2.5 text-[12px] text-[#8d4935]">
-                      <span>{t.unavailable}</span>
+                      <span>{data?.reason === "rate_limited" ? t.rateLimited : t.unavailable}</span>
                       <button
                         type="button"
                         onClick={() => onRetryCity(city)}
@@ -512,7 +514,9 @@ export function CityComparison({
                         {isLoading ? (
                           <div className="h-5 w-24 animate-pulse rounded bg-[#edf1ee]" />
                         ) : isUnavailable ? (
-                          <span className="text-[12px] font-medium text-[#8d4935]">{t.unavailable}</span>
+                          <span className="text-[12px] font-medium text-[#8d4935]">
+                            {data?.reason === "rate_limited" ? t.rateLimited : t.unavailable}
+                          </span>
                         ) : (
                           <div className="flex items-center gap-2.5">
                             <span className="font-[family-name:var(--display)] text-[17px] font-bold tabular-nums text-[#1a2421]">

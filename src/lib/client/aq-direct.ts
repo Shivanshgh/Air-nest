@@ -9,6 +9,18 @@ import type {
 } from "@/lib/types";
 
 const DIRECT_TIMEOUT_MS = 10_000;
+const FRESH_CACHE_MS = 15 * 60 * 1000;
+const STALE_CACHE_MS = 6 * 60 * 60 * 1000;
+const AQ_STORAGE_PREFIX = "airnest-aq-cache-v1:";
+const TRENDS_STORAGE_PREFIX = "airnest-trends-cache-v1:";
+
+type StoredEntry<T> = {
+  savedAt: number;
+  data: T;
+};
+
+const inFlightAq = new Map<string, Promise<AirQualityData>>();
+const inFlightTrends = new Map<string, Promise<AirTrendData>>();
 
 function isValidCoordinates(latitude: number, longitude: number): boolean {
   return (
@@ -19,6 +31,10 @@ function isValidCoordinates(latitude: number, longitude: number): boolean {
     longitude >= -180 &&
     longitude <= 180
   );
+}
+
+function roundedKey(latitude: number, longitude: number): string {
+  return `${latitude.toFixed(3)},${longitude.toFixed(3)}`;
 }
 
 function finiteOrNull(value: unknown): number | null {
@@ -51,6 +67,17 @@ function unavailableData(reason: UnavailableReason): AirQualityData {
   };
 }
 
+function unavailableTrends(reason: UnavailableReason): AirTrendData {
+  return {
+    sourceStatus: "unavailable",
+    reason,
+    currentTime: null,
+    points: [],
+    past24h: [],
+    next48h: [],
+  };
+}
+
 function classifyBrowserError(err: unknown, status: number | null): UnavailableReason {
   if (status === 429) return "rate_limited";
   if (status !== null && status >= 400 && status < 500) return "bad_response";
@@ -59,6 +86,35 @@ function classifyBrowserError(err: unknown, status: number | null): UnavailableR
   }
   if (err instanceof SyntaxError) return "bad_response";
   return "network";
+}
+
+function readStored<T>(storageKey: string): StoredEntry<T> | null {
+  try {
+    if (typeof window === "undefined" || !window.localStorage) return null;
+    const raw = window.localStorage.getItem(storageKey);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as StoredEntry<T>;
+    if (!parsed || typeof parsed.savedAt !== "number" || !parsed.data) return null;
+    if (Date.now() - parsed.savedAt > STALE_CACHE_MS) {
+      window.localStorage.removeItem(storageKey);
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function writeStored<T>(storageKey: string, data: T): number {
+  const savedAt = Date.now();
+  try {
+    if (typeof window !== "undefined" && window.localStorage) {
+      window.localStorage.setItem(storageKey, JSON.stringify({ savedAt, data }));
+    }
+  } catch {
+    // Ignore quota / private mode storage errors.
+  }
+  return savedAt;
 }
 
 async function fetchDirectWeather(
@@ -158,93 +214,109 @@ export async function fetchDirectOpenMeteoAirQuality(
   }
 }
 
+async function fetchServerAirQualityFallback(
+  latitude: number,
+  longitude: number
+): Promise<AirQualityData> {
+  try {
+    const res = await fetch(`/api/aqi?lat=${latitude}&lon=${longitude}`, { cache: "no-store" });
+    if (res.status === 400) return unavailableData("invalid_coordinates");
+    if (res.status === 429) return unavailableData("rate_limited");
+    if (!res.ok) return unavailableData("network");
+    const payload = (await res.json()) as AirQualityData & { data?: AirQualityData };
+    return payload.data ?? payload;
+  } catch {
+    return unavailableData("network");
+  }
+}
+
 export async function fetchAirQualityWithFallback(
   latitude: number,
   longitude: number,
-  signal?: AbortSignal
+  options?: { forceRefresh?: boolean; signal?: AbortSignal }
 ): Promise<AirQualityData> {
   if (!isValidCoordinates(latitude, longitude)) {
     return unavailableData("invalid_coordinates");
   }
 
-  let serverReason: UnavailableReason | undefined;
+  const key = roundedKey(latitude, longitude);
+  const storageKey = `${AQ_STORAGE_PREFIX}${key}`;
+  const stored = readStored<AirQualityData>(storageKey);
 
-  try {
-    const res = await fetch(`/api/aqi?lat=${latitude}&lon=${longitude}`, {
-      cache: "no-store",
-      signal,
-    });
-    if (res.status === 400) {
-      return unavailableData("invalid_coordinates");
-    }
-    if (res.ok) {
-      const payload = (await res.json()) as AirQualityData & { data?: AirQualityData };
-      const data = payload.data ?? payload;
-      if (data && data.sourceStatus !== "unavailable" && data.aqi !== null) {
-        return data;
+  if (!options?.forceRefresh && stored && Date.now() - stored.savedAt < FRESH_CACHE_MS) {
+    return { ...stored.data, cachedAt: stored.savedAt };
+  }
+
+  const dedupeKey = `${key}:${options?.forceRefresh ? "force" : "std"}`;
+  let promise = inFlightAq.get(dedupeKey);
+
+  if (!promise) {
+    promise = (async () => {
+      // 1. Browser-first direct call to Open-Meteo
+      const direct = await fetchDirectOpenMeteoAirQuality(latitude, longitude);
+      if (direct.sourceStatus !== "unavailable" && direct.aqi !== null) {
+        const savedAt = writeStored(storageKey, direct);
+        return { ...direct, cachedAt: savedAt };
       }
-      serverReason = data?.reason;
-    } else {
-      serverReason = res.status === 429 ? "rate_limited" : "network";
-    }
-  } catch (err) {
-    if (err instanceof Error && err.name === "AbortError" && signal?.aborted) {
-      throw err;
-    }
-    serverReason = "network";
+
+      // 2. Fallback to /api/aqi server route if direct browser call failed
+      const server = await fetchServerAirQualityFallback(latitude, longitude);
+      if (server && (server.sourceStatus === "live" || server.sourceStatus === "cached") && server.aqi !== null) {
+        const savedAt = writeStored(storageKey, server);
+        return { ...server, cachedAt: server.cachedAt ?? savedAt };
+      }
+
+      const bestReason = server?.reason ?? direct.reason ?? "network";
+
+      // 3. Stale localStorage cache (up to 6h) or server stale cache
+      if (stored && Date.now() - stored.savedAt <= STALE_CACHE_MS) {
+        return {
+          ...stored.data,
+          sourceStatus: "stale" as const,
+          reason: bestReason,
+          cachedAt: stored.savedAt,
+        };
+      }
+      if (server && server.sourceStatus === "stale" && server.aqi !== null) {
+        return server;
+      }
+
+      return unavailableData(bestReason);
+    })().finally(() => {
+      inFlightAq.delete(dedupeKey);
+    });
+
+    inFlightAq.set(dedupeKey, promise);
   }
 
-  // Server returned unavailable or errored -> direct browser fallback to Open-Meteo
-  const direct = await fetchDirectOpenMeteoAirQuality(latitude, longitude);
-  if (direct.sourceStatus !== "unavailable") {
-    return direct;
+  if (!options?.signal) {
+    return promise;
   }
 
-  return unavailableData(direct.reason ?? serverReason ?? "network");
+  if (options.signal.aborted) {
+    throw new DOMException("Aborted", "AbortError");
+  }
+
+  return new Promise<AirQualityData>((resolve, reject) => {
+    const onAbort = () => reject(new DOMException("Aborted", "AbortError"));
+    options.signal?.addEventListener("abort", onAbort, { once: true });
+    promise.then(
+      (res) => {
+        options.signal?.removeEventListener("abort", onAbort);
+        resolve(res);
+      },
+      (err) => {
+        options.signal?.removeEventListener("abort", onAbort);
+        reject(err);
+      }
+    );
+  });
 }
 
-export async function fetchTrendsWithFallback(
+async function fetchDirectOpenMeteoTrends(
   latitude: number,
   longitude: number
 ): Promise<AirTrendData> {
-  if (!isValidCoordinates(latitude, longitude)) {
-    return {
-      sourceStatus: "unavailable",
-      reason: "invalid_coordinates",
-      currentTime: null,
-      points: [],
-      past24h: [],
-      next48h: [],
-    };
-  }
-
-  let serverReason: UnavailableReason | undefined;
-  try {
-    const res = await fetch(`/api/aqi/trends?lat=${latitude}&lon=${longitude}`, {
-      cache: "no-store",
-    });
-    if (res.status === 400) {
-      return {
-        sourceStatus: "unavailable",
-        reason: "invalid_coordinates",
-        currentTime: null,
-        points: [],
-        past24h: [],
-        next48h: [],
-      };
-    }
-    if (res.ok) {
-      const data = (await res.json()) as AirTrendData;
-      if (data.sourceStatus !== "unavailable" && data.points.length > 0) {
-        return data;
-      }
-      serverReason = data.reason;
-    }
-  } catch {
-    serverReason = "network";
-  }
-
-  // Direct browser fallback for hourly trends if server failed
   const controller = new AbortController();
   const timer = window.setTimeout(() => controller.abort(), DIRECT_TIMEOUT_MS);
   let status: number | null = null;
@@ -262,14 +334,7 @@ export async function fetchTrendsWithFallback(
     const res = await fetch(url.toString(), { cache: "no-store", signal: controller.signal });
     status = res.status;
     if (!res.ok) {
-      return {
-        sourceStatus: "unavailable",
-        reason: classifyBrowserError(null, status),
-        currentTime: null,
-        points: [],
-        past24h: [],
-        next48h: [],
-      };
+      return unavailableTrends(classifyBrowserError(null, status));
     }
     const raw = (await res.json()) as {
       current?: { time?: string };
@@ -277,14 +342,7 @@ export async function fetchTrendsWithFallback(
     };
     const times = raw.hourly?.time ?? [];
     if (times.length === 0) {
-      return {
-        sourceStatus: "unavailable",
-        reason: "bad_response",
-        currentTime: null,
-        points: [],
-        past24h: [],
-        next48h: [],
-      };
+      return unavailableTrends("bad_response");
     }
     const points: AirTrendPoint[] = times.map((time, index) => ({
       time,
@@ -305,22 +363,82 @@ export async function fetchTrendsWithFallback(
       next48h = points.slice(Math.max(0, splitIdx - 1), splitIdx + 47);
     }
     return {
-      sourceStatus: "live",
+      sourceStatus: "live (direct)",
       currentTime,
       points,
       past24h,
       next48h,
     };
   } catch (err) {
-    return {
-      sourceStatus: "unavailable",
-      reason: classifyBrowserError(err, status) ?? serverReason ?? "network",
-      currentTime: null,
-      points: [],
-      past24h: [],
-      next48h: [],
-    };
+    return unavailableTrends(classifyBrowserError(err, status));
   } finally {
     window.clearTimeout(timer);
   }
+}
+
+export async function fetchTrendsWithFallback(
+  latitude: number,
+  longitude: number,
+  options?: { forceRefresh?: boolean }
+): Promise<AirTrendData> {
+  if (!isValidCoordinates(latitude, longitude)) {
+    return unavailableTrends("invalid_coordinates");
+  }
+
+  const key = roundedKey(latitude, longitude);
+  const storageKey = `${TRENDS_STORAGE_PREFIX}${key}`;
+  const stored = readStored<AirTrendData>(storageKey);
+
+  if (!options?.forceRefresh && stored && Date.now() - stored.savedAt < FRESH_CACHE_MS) {
+    return { ...stored.data, cachedAt: stored.savedAt };
+  }
+
+  const dedupeKey = `${key}:${options?.forceRefresh ? "force" : "std"}`;
+  const existing = inFlightTrends.get(dedupeKey);
+  if (existing) return existing;
+
+  const promise = (async (): Promise<AirTrendData> => {
+    // 1. Browser-first direct Open-Meteo call
+    const direct = await fetchDirectOpenMeteoTrends(latitude, longitude);
+    if (direct.sourceStatus !== "unavailable" && direct.points.length > 0) {
+      const savedAt = writeStored(storageKey, direct);
+      return { ...direct, cachedAt: savedAt };
+    }
+
+    // 2. Fallback to /api/aqi/trends server route
+    let server: AirTrendData | null = null;
+    try {
+      const res = await fetch(`/api/aqi/trends?lat=${latitude}&lon=${longitude}`, { cache: "no-store" });
+      if (res.ok) {
+        server = (await res.json()) as AirTrendData;
+        if (server && (server.sourceStatus === "live" || server.sourceStatus === "cached") && server.points.length > 0) {
+          const savedAt = writeStored(storageKey, server);
+          return { ...server, cachedAt: server.cachedAt ?? savedAt };
+        }
+      }
+    } catch {
+      // Server fallback unreachable
+    }
+
+    const bestReason = server?.reason ?? direct.reason ?? "network";
+
+    if (stored && Date.now() - stored.savedAt <= STALE_CACHE_MS) {
+      return {
+        ...stored.data,
+        sourceStatus: "stale",
+        reason: bestReason,
+        cachedAt: stored.savedAt,
+      };
+    }
+    if (server && server.sourceStatus === "stale" && server.points.length > 0) {
+      return server;
+    }
+
+    return unavailableTrends(bestReason);
+  })().finally(() => {
+    inFlightTrends.delete(dedupeKey);
+  });
+
+  inFlightTrends.set(dedupeKey, promise);
+  return promise;
 }

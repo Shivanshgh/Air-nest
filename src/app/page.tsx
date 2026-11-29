@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
+import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { motion } from "motion/react";
 import {
@@ -212,7 +212,13 @@ export default function Home() {
   const [history, setHistory] = useState<ActionHistoryEntry[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
+  const [planError, setPlanError] = useState(false);
   const [refreshTick, setRefreshTick] = useState(0);
+  const [planRefreshTick, setPlanRefreshTick] = useState(0);
+  const lastForceAqTickRef = useRef(0);
+  const lastForceTrendsTickRef = useRef(0);
+  const lastForceTrendsAqTickRef = useRef(0);
+  const lastForceCompareTickRef = useRef(0);
 
   // Settings & profile save state
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
@@ -364,34 +370,53 @@ export default function Home() {
   useEffect(() => {
     if (!profileReady) return;
     let ignore = false;
+    const forceAq = refreshTick !== lastForceAqTickRef.current;
+    if (forceAq) {
+      lastForceAqTickRef.current = refreshTick;
+    }
     async function load() {
       setLoading(true);
       setError(false);
+      setPlanError(false);
+      let currentAq: AirQualityData | null = null;
       try {
-        const data = await fetchAirQualityWithFallback(profile.latitude, profile.longitude);
+        currentAq = await fetchAirQualityWithFallback(profile.latitude, profile.longitude, {
+          forceRefresh: forceAq,
+        });
         if (!ignore) {
-          setAq(data);
+          setAq(currentAq);
           setOffline(false);
-          if (data.sourceStatus === "unavailable") {
-            setError(true);
-          }
+          setError(currentAq.sourceStatus === "unavailable");
         }
+      } catch {
+        if (!ignore) setError(true);
+      }
+
+      try {
         const headers: Record<string, string> = { "Content-Type": "application/json" };
         if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
         const planRes = await fetch("/api/plan", {
           method: "POST",
           headers,
-          body: JSON.stringify({ profile, aqi: data, forecast: data.forecast, language: profile.language }),
+          body: JSON.stringify({
+            profile,
+            aqi: currentAq ?? undefined,
+            forecast: currentAq?.forecast,
+            language: profile.language,
+          }),
         });
         if (!planRes.ok) throw new Error("plan unavailable");
         const planPayload = await planRes.json();
         const nextPlan = (planPayload.data ?? planPayload.plan ?? planPayload) as DailyPlan;
         if (!ignore && Array.isArray(nextPlan.routine)) {
           setPlan(nextPlan);
+          setPlanError(false);
           localStorage.setItem("airnest-plan-v1", JSON.stringify(nextPlan));
+        } else if (!ignore) {
+          setPlanError(true);
         }
       } catch {
-        if (!ignore) setError(true);
+        if (!ignore) setPlanError(true);
       } finally {
         if (!ignore) setLoading(false);
       }
@@ -400,6 +425,7 @@ export default function Home() {
     return () => {
       ignore = true;
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     profileReady,
     profile.id,
@@ -412,6 +438,7 @@ export default function Home() {
     profile.members.length,
     accessToken,
     refreshTick,
+    planRefreshTick,
   ]);
 
   const fetchCommunity = useCallback(async () => {
@@ -434,8 +461,13 @@ export default function Home() {
   useEffect(() => {
     if (!profileReady) return;
     let ignore = false;
+    const forceTrends =
+      trendsRefreshTick !== lastForceTrendsTickRef.current ||
+      refreshTick !== lastForceTrendsAqTickRef.current;
+    lastForceTrendsTickRef.current = trendsRefreshTick;
+    lastForceTrendsAqTickRef.current = refreshTick;
     setTrendsLoading(true);
-    fetchTrendsWithFallback(profile.latitude, profile.longitude)
+    fetchTrendsWithFallback(profile.latitude, profile.longitude, { forceRefresh: forceTrends })
       .then((data) => {
         if (!ignore) setTrends(data);
       })
@@ -459,9 +491,9 @@ export default function Home() {
     };
   }, [profileReady, profile.latitude, profile.longitude, refreshTick, trendsRefreshTick]);
 
-  const fetchCityAq = useCallback(async (city: ComparedCity): Promise<[string, CityAqEntry]> => {
+  const fetchCityAq = useCallback(async (city: ComparedCity, forceRefresh = false): Promise<[string, CityAqEntry]> => {
     try {
-      const data = await fetchAirQualityWithFallback(city.latitude, city.longitude);
+      const data = await fetchAirQualityWithFallback(city.latitude, city.longitude, { forceRefresh });
       return [
         city.id,
         {
@@ -478,6 +510,8 @@ export default function Home() {
   useEffect(() => {
     if (!profileReady || comparedCities.length === 0) return;
     let ignore = false;
+    const forceCompare = compareRefreshTick !== lastForceCompareTickRef.current;
+    lastForceCompareTickRef.current = compareRefreshTick;
     setComparedData((prev) => {
       const next: Record<string, CityAqEntry> = {};
       for (const c of comparedCities) {
@@ -489,7 +523,7 @@ export default function Home() {
       }
       return next;
     });
-    Promise.allSettled(comparedCities.map((c) => fetchCityAq(c))).then((settled) => {
+    Promise.allSettled(comparedCities.map((c) => fetchCityAq(c, forceCompare))).then((settled) => {
       if (ignore) return;
       setComparedData((prev) => {
         const next: Record<string, CityAqEntry> = { ...prev };
@@ -560,7 +594,7 @@ export default function Home() {
       ...prev,
       [city.id]: { loading: true, data: prev[city.id]?.data ?? null, error: false },
     }));
-    const [id, entry] = await fetchCityAq(city);
+    const [id, entry] = await fetchCityAq(city, true);
     setComparedData((prev) => ({ ...prev, [id]: entry }));
   }
 
@@ -870,6 +904,12 @@ export default function Home() {
       localStorage.removeItem("airnest-plan-v1");
       localStorage.removeItem("airnest-aqi-threshold-v1");
       localStorage.removeItem("airnest-compare-v1");
+      for (let i = localStorage.length - 1; i >= 0; i--) {
+        const key = localStorage.key(i);
+        if (key && (key.startsWith("airnest-aq-cache-v1:") || key.startsWith("airnest-trends-cache-v1:"))) {
+          localStorage.removeItem(key);
+        }
+      }
     } catch {
       // Ignore storage errors.
     }
@@ -1046,10 +1086,12 @@ export default function Home() {
                 smogBudget={smogBudget}
                 loading={loading}
                 error={error}
+                planError={planError}
                 offline={offline}
                 aqiAlertThreshold={aqiAlertThreshold}
                 clientNow={clientNow}
                 onRefresh={() => setRefreshTick((n) => n + 1)}
+                onRetryPlan={() => setPlanRefreshTick((n) => n + 1)}
                 onCompleteAction={completeAction}
                 onNavigate={(nextView) => setView(nextView)}
               />
@@ -1120,6 +1162,8 @@ export default function Home() {
                 plan={plan}
                 smogBudget={smogBudget}
                 loading={loading}
+                planError={planError}
+                onRetryPlan={() => setPlanRefreshTick((n) => n + 1)}
                 guides={guides}
                 onCompleteAction={completeAction}
               />

@@ -139,7 +139,7 @@ export default function AirQualityMap({
       setClickedPoint({ latitude: lat, longitude: lon, loading: true, data: null, error: false });
 
       try {
-        const data = await fetchAirQualityWithFallback(lat, lon, controller.signal);
+        const data = await fetchAirQualityWithFallback(lat, lon, { signal: controller.signal });
         const isUnavailable = data.sourceStatus === "unavailable" || data.aqi === null;
         setClickedPoint({ latitude: lat, longitude: lon, loading: false, data, error: isUnavailable });
       } catch (err) {

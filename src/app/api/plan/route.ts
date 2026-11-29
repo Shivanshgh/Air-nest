@@ -28,11 +28,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json(withCompletions(existing, completedIds), { headers: { "Cache-Control": "no-store" } });
   }
 
-  const serverAir = await getAirQuality(profile.latitude, profile.longitude);
-  const air =
-    serverAir.sourceStatus !== "unavailable" && serverAir.aqi !== null
-      ? serverAir
-      : clientAq ?? serverAir;
+  const air = clientAq ?? (await getAirQuality(profile.latitude, profile.longitude));
   const routine = createRulePlan(profile, air);
   const plan: DailyPlan = {
     date: today,

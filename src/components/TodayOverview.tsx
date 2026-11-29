@@ -33,11 +33,15 @@ import { PlanVoiceButton } from "@/components/PlanVoiceButton";
 const copy = {
   en: {
     today: "Today",
-    live: "Live Open-Meteo",
+    live: "Live (server)",
     liveDirect: "Live (direct)",
-    cached: "Cached reading",
-    stale: "Stale cache",
-    staleNotice: "Live upstream refresh failed, so an earlier cached Open-Meteo reading is shown.",
+    cached: "Live (server)",
+    stale: "Stale",
+    staleNotice: "Live refresh failed, so an earlier Open-Meteo reading is shown.",
+    staleAgePrefix: "Cached",
+    staleJustNow: "just now",
+    staleMinutesAgo: "m ago",
+    staleHoursAgo: "h ago",
     unavailable: "Unavailable",
     loading: "Updating air quality…",
     updated: "Updated",
@@ -46,6 +50,8 @@ const copy = {
     retry: "Retry",
     offline: "Showing your last cached daily plan for offline continuity.",
     noData: "Live Open-Meteo readings are unavailable right now.",
+    planUnavailable: "Daily plan could not be refreshed right now.",
+    planUnavailableSub: "Air quality readings above are unaffected. Retry loading your personalized plan.",
     based: "AirNest never invents pollution numbers when upstream data cannot be reached.",
     reasons: {
       rate_limited: "Open-Meteo temporarily rate-limited requests from this connection. Please retry in a moment.",
@@ -98,11 +104,15 @@ const copy = {
   },
   hi: {
     today: "आज",
-    live: "लाइव Open-Meteo",
+    live: "लाइव (सर्वर)",
     liveDirect: "लाइव (डायरेक्ट)",
-    cached: "कैश्ड माप",
-    stale: "पुराना कैश्ड माप",
+    cached: "लाइव (सर्वर)",
+    stale: "पुराना डेटा",
     staleNotice: "लाइव रीफ्रेश विफल रहा, इसलिए पिछला सहेजा गया Open-Meteo माप दिखाया जा रहा है।",
+    staleAgePrefix: "सहेजा गया:",
+    staleJustNow: "अभी",
+    staleMinutesAgo: "मि. पहले",
+    staleHoursAgo: "घं. पहले",
     unavailable: "अनुपलब्ध",
     loading: "वायु गुणवत्ता अपडेट हो रही है…",
     updated: "अपडेट",
@@ -111,6 +121,8 @@ const copy = {
     retry: "पुनः प्रयास करें",
     offline: "ऑफ़लाइन उपयोग के लिए आपकी पिछली सहेजी गई योजना दिखाई जा रही है।",
     noData: "अभी Open-Meteo से लाइव माप उपलब्ध नहीं हैं।",
+    planUnavailable: "अभी दैनिक योजना रीफ्रेश नहीं हो सकी।",
+    planUnavailableSub: "ऊपर दिए गए वायु गुणवत्ता माप प्रभावित नहीं हैं। अपनी व्यक्तिगत योजना पुनः लोड करें।",
     based: "डेटा उपलब्ध न होने पर AirNest कभी भी काल्पनिक प्रदूषण संख्या नहीं दिखाता।",
     reasons: {
       rate_limited: "Open-Meteo ने अभी अनुरोध सीमित कर दिए हैं। कृपया कुछ क्षण बाद पुनः प्रयास करें।",
@@ -171,10 +183,12 @@ export function TodayOverview({
   smogBudget,
   loading,
   error,
+  planError = false,
   offline,
   aqiAlertThreshold,
   clientNow,
   onRefresh,
+  onRetryPlan,
   onCompleteAction,
   onNavigate,
 }: {
@@ -185,10 +199,12 @@ export function TodayOverview({
   smogBudget: SmogBudget | null;
   loading: boolean;
   error: boolean;
+  planError?: boolean;
   offline: boolean;
   aqiAlertThreshold: number;
   clientNow: Date | null;
   onRefresh: () => void;
+  onRetryPlan?: () => void;
   onCompleteAction: (action: ActionRecommendation) => void;
   onNavigate: (view: "air_quality" | "plan" | "impact" | "settings") => void;
 }) {
@@ -316,7 +332,19 @@ export function TodayOverview({
             <Clock className="h-4 w-4 shrink-0" aria-hidden="true" />
             <span>
               {t.staleNotice}
-              {aq.observedAt ? ` (${t.updated} ${shortTime(aq.observedAt)})` : ""}
+              {(() => {
+                if (aq.cachedAt && clientNow) {
+                  const mins = Math.max(0, Math.round((clientNow.getTime() - aq.cachedAt) / 60000));
+                  const ageText =
+                    mins < 1
+                      ? t.staleJustNow
+                      : mins < 60
+                        ? `${mins}${t.staleMinutesAgo}`
+                        : `${Math.round(mins / 60)}${t.staleHoursAgo}`;
+                  return ` (${t.staleAgePrefix} ${ageText})`;
+                }
+                return aq.observedAt ? ` (${t.updated} ${shortTime(aq.observedAt)})` : "";
+              })()}
             </span>
           </div>
           <button
@@ -670,6 +698,27 @@ export function TodayOverview({
           </div>
         </div>
 
+        {!loading && planError && (
+          <div
+            role="alert"
+            className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#f0d9cf] bg-[#fdf6f3] p-4 text-[12px] text-[#8d4935]"
+          >
+            <div>
+              <strong className="font-semibold">{t.planUnavailable}</strong>
+              <p className="mt-0.5 text-[#9b604e]">{t.planUnavailableSub}</p>
+            </div>
+            {onRetryPlan && (
+              <button
+                type="button"
+                onClick={onRetryPlan}
+                className="min-h-[36px] rounded-lg border border-[#e7c7b9] bg-white px-3 py-1.5 text-[11px] font-semibold text-[#8d4935] hover:bg-[#fcf0eb]"
+              >
+                {t.retry}
+              </button>
+            )}
+          </div>
+        )}
+
         {loading && !primary ? (
           <div className="mt-4 h-28 animate-pulse rounded-xl bg-[#f1f4f1]" />
         ) : primary ? (
@@ -713,12 +762,12 @@ export function TodayOverview({
               )}
             </button>
           </div>
-        ) : (
+        ) : !planError ? (
           <div className="mt-4 flex items-center gap-3 rounded-xl border border-dashed border-[#d9e2dc] bg-[#fafbfa] p-4 text-[13px] text-[#64746e]">
             <AlertTriangle className="h-4 w-4 shrink-0 text-[#527d6e]" aria-hidden="true" />
             <span>{t.noActions}</span>
           </div>
-        )}
+        ) : null}
       </section>
     </div>
   );

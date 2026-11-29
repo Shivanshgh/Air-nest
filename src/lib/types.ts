@@ -56,6 +56,7 @@ export interface AirQualityData {
   sourceStatus: AQISourceStatus;
   reason?: UnavailableReason;
   observedAt: string | null;
+  cachedAt?: number;
   forecast: ForecastData;
 }
 
@@ -66,9 +67,10 @@ export interface AirTrendPoint {
 }
 
 export interface AirTrendData {
-  sourceStatus: "live" | "cached" | "stale" | "unavailable";
+  sourceStatus: "live" | "live (direct)" | "cached" | "stale" | "unavailable";
   reason?: UnavailableReason;
   currentTime: string | null;
+  cachedAt?: number;
   points: AirTrendPoint[];
   past24h: AirTrendPoint[];
   next48h: AirTrendPoint[];

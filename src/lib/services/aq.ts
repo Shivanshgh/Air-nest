@@ -8,6 +8,7 @@ import type {
 
 const CACHE_MS = 15 * 60 * 1000;
 const STALE_MS = 6 * 60 * 60 * 1000;
+const RATE_LIMIT_COOLDOWN_MS = 10 * 60 * 1000;
 const UPSTREAM_TIMEOUT_MS = 10_000;
 const MAX_RETRIES = 2;
 const BACKOFF_BASE_MS = 400;
@@ -18,6 +19,9 @@ const cache = new Map<string, CacheEntry>();
 
 type TrendCacheEntry = { at: number; value: AirTrendData };
 const trendsCache = new Map<string, TrendCacheEntry>();
+
+// Shared in-memory cooldown after HTTP 429 from Open-Meteo on this server instance.
+let rateLimitedUntil = 0;
 
 export function isValidCoordinates(latitude: number, longitude: number): boolean {
   return (
@@ -104,6 +108,15 @@ function sleep(ms: number): Promise<void> {
 }
 
 async function fetchJsonWithRetry<T>(url: URL, label: string): Promise<T> {
+  const now = Date.now();
+  if (now < rateLimitedUntil) {
+    const remainingSec = Math.ceil((rateLimitedUntil - now) / 1000);
+    console.warn(`[aq:${label}] Skipping upstream call during 429 cooldown (${remainingSec}s remaining)`, {
+      url: url.toString(),
+    });
+    throw new UpstreamFetchError("Open-Meteo rate-limit cooldown active", "rate_limited", 429);
+  }
+
   let lastError: unknown = null;
 
   for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
@@ -125,9 +138,25 @@ async function fetchJsonWithRetry<T>(url: URL, label: string): Promise<T> {
       if (!response.ok) {
         const bodySnippet = (await response.text().catch(() => "")).slice(0, 300);
         const status = response.status;
-        const reason: UnavailableReason =
-          status === 429 ? "rate_limited" : status >= 500 ? "network" : "bad_response";
-        const shouldRetry = (status === 429 || status >= 500) && attempt < MAX_RETRIES;
+
+        // Do NOT retry on HTTP 429 — record a 10-minute cooldown and return rate_limited immediately.
+        if (status === 429) {
+          rateLimitedUntil = Date.now() + RATE_LIMIT_COOLDOWN_MS;
+          console.error(`[aq:${label}] Upstream HTTP 429 — entering 10m cooldown`, {
+            url: url.toString(),
+            status,
+            bodySnippet,
+            errorName: "UpstreamRateLimited",
+            errorMessage: "HTTP 429",
+            elapsedMs,
+            attempt: attempt + 1,
+            cooldownMs: RATE_LIMIT_COOLDOWN_MS,
+          });
+          throw new UpstreamFetchError("Open-Meteo rate limit exceeded (HTTP 429)", "rate_limited", 429, bodySnippet);
+        }
+
+        const reason: UnavailableReason = status >= 500 ? "network" : "bad_response";
+        const shouldRetry = status >= 500 && attempt < MAX_RETRIES;
 
         console.error(`[aq:${label}] Upstream HTTP ${status}`, {
           url: url.toString(),
@@ -149,8 +178,7 @@ async function fetchJsonWithRetry<T>(url: URL, label: string): Promise<T> {
       }
 
       try {
-        const json = (await response.json()) as T;
-        return json;
+        return (await response.json()) as T;
       } catch (parseErr) {
         const errObj = parseErr instanceof Error ? parseErr : new Error(String(parseErr));
         console.error(`[aq:${label}] Failed parsing JSON response`, {
@@ -202,6 +230,10 @@ async function fetchOpenMeteoWeather(
   latitude: number,
   longitude: number
 ): Promise<{ temperatureC: number | null; humidityPercent: number | null; windSpeedKmh: number | null }> {
+  if (Date.now() < rateLimitedUntil) {
+    return { temperatureC: null, humidityPercent: null, windSpeedKmh: null };
+  }
+
   const weatherUrl = new URL("https://api.open-meteo.com/v1/forecast");
   weatherUrl.search = new URLSearchParams({
     latitude: String(latitude),
@@ -273,7 +305,14 @@ export async function getAirQuality(latitude: number, longitude: number): Promis
   const now = Date.now();
   const cached = cache.get(key);
   if (cached && now - cached.at < CACHE_MS) {
-    return { ...cached.value, sourceStatus: "cached" };
+    return { ...cached.value, sourceStatus: "cached", cachedAt: cached.at };
+  }
+
+  if (now < rateLimitedUntil) {
+    if (cached && now - cached.at <= STALE_MS) {
+      return { ...cached.value, sourceStatus: "stale", reason: "rate_limited", cachedAt: cached.at };
+    }
+    return unavailable("rate_limited");
   }
 
   const url = new URL("https://air-quality-api.open-meteo.com/v1/air-quality");
@@ -317,6 +356,7 @@ export async function getAirQuality(latitude: number, longitude: number): Promis
       us_aqi: finiteOrNull(raw.hourly?.us_aqi?.[index]),
     }));
 
+    const fetchedAt = Date.now();
     const value: AirQualityData = {
       aqi: finiteOrNull(current.us_aqi),
       category: aqiCategory(finiteOrNull(current.us_aqi)),
@@ -327,16 +367,17 @@ export async function getAirQuality(latitude: number, longitude: number): Promis
       windSpeedKmh: weather.windSpeedKmh,
       sourceStatus: "live",
       observedAt: current.time ?? null,
+      cachedAt: fetchedAt,
       forecast: { points },
     };
-    cache.set(key, { at: Date.now(), value });
+    cache.set(key, { at: fetchedAt, value });
     return value;
   } catch (err) {
     const reason = classifyErrorReason(err);
     if (cached) {
       const age = Date.now() - cached.at;
       if (age < CACHE_MS) {
-        return { ...cached.value, sourceStatus: "cached" };
+        return { ...cached.value, sourceStatus: "cached", cachedAt: cached.at };
       }
       if (age <= STALE_MS) {
         console.warn("[aq:aqi] Serving stale cached reading after upstream failure", {
@@ -344,7 +385,7 @@ export async function getAirQuality(latitude: number, longitude: number): Promis
           cacheAgeMs: age,
           reason,
         });
-        return { ...cached.value, sourceStatus: "stale", reason };
+        return { ...cached.value, sourceStatus: "stale", reason, cachedAt: cached.at };
       }
       cache.delete(key);
     }
@@ -362,7 +403,14 @@ export async function getAirQualityTrends(latitude: number, longitude: number): 
   const now = Date.now();
   const cached = trendsCache.get(key);
   if (cached && now - cached.at < CACHE_MS) {
-    return { ...cached.value, sourceStatus: "cached" };
+    return { ...cached.value, sourceStatus: "cached", cachedAt: cached.at };
+  }
+
+  if (now < rateLimitedUntil) {
+    if (cached && now - cached.at <= STALE_MS) {
+      return { ...cached.value, sourceStatus: "stale", reason: "rate_limited", cachedAt: cached.at };
+    }
+    return unavailableTrends("rate_limited");
   }
 
   const url = new URL("https://air-quality-api.open-meteo.com/v1/air-quality");
@@ -420,21 +468,23 @@ export async function getAirQualityTrends(latitude: number, longitude: number): 
       next48h = points.slice(Math.max(0, splitIdx - 1), splitIdx + 47);
     }
 
+    const fetchedAt = Date.now();
     const value: AirTrendData = {
       sourceStatus: "live",
       currentTime,
+      cachedAt: fetchedAt,
       points,
       past24h,
       next48h,
     };
-    trendsCache.set(key, { at: Date.now(), value });
+    trendsCache.set(key, { at: fetchedAt, value });
     return value;
   } catch (err) {
     const reason = classifyErrorReason(err);
     if (cached) {
       const age = Date.now() - cached.at;
       if (age < CACHE_MS) {
-        return { ...cached.value, sourceStatus: "cached" };
+        return { ...cached.value, sourceStatus: "cached", cachedAt: cached.at };
       }
       if (age <= STALE_MS) {
         console.warn("[aq:trends] Serving stale cached trends after upstream failure", {
@@ -442,7 +492,7 @@ export async function getAirQualityTrends(latitude: number, longitude: number): 
           cacheAgeMs: age,
           reason,
         });
-        return { ...cached.value, sourceStatus: "stale", reason };
+        return { ...cached.value, sourceStatus: "stale", reason, cachedAt: cached.at };
       }
       trendsCache.delete(key);
     }

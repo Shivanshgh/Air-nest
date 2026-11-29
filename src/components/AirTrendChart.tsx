@@ -24,12 +24,14 @@ const copy = {
     avg: "Average",
     loading: "Loading hourly trends…",
     unavailable: "Hourly trend data is unavailable right now.",
+    rateLimited: "Open-Meteo temporarily rate-limited hourly trend requests. Please retry shortly.",
     retry: "Retry",
     insightTitle: "Best outdoor window in the next 24h",
     insightUnavailable: "Not enough upcoming hourly data to calculate a clean outdoor window.",
-    live: "Live",
-    cached: "Cached",
-    stale: "Stale cache",
+    live: "Live (server)",
+    liveDirect: "Live (direct)",
+    cached: "Live (server)",
+    stale: "Stale",
     budgetTiePrefix: "Smog Budget context:",
     budgetReferenceLabel: "of your 100 µg·h/m³ daily reference",
     inspectPrompt: "Hover or tap a point on the chart to inspect hourly values.",
@@ -49,12 +51,14 @@ const copy = {
     avg: "औसत",
     loading: "प्रति घंटे के रुझान लोड हो रहे हैं…",
     unavailable: "प्रति घंटे का रुझान डेटा अभी उपलब्ध नहीं है।",
+    rateLimited: "Open-Meteo ने प्रति घंटे के रुझान अनुरोध अस्थायी रूप से सीमित किए हैं। कुछ क्षण बाद पुनः प्रयास करें।",
     retry: "पुनः प्रयास",
     insightTitle: "अगले 24 घंटों में बाहर जाने का सबसे बेहतर समय",
     insightUnavailable: "अगले साफ़ समय की गणना के लिए पर्याप्त प्रति घंटे डेटा उपलब्ध नहीं है।",
-    live: "लाइव",
-    cached: "कैश्ड",
-    stale: "पुराना कैश",
+    live: "लाइव (सर्वर)",
+    liveDirect: "लाइव (डायरेक्ट)",
+    cached: "लाइव (सर्वर)",
+    stale: "पुराना डेटा",
     budgetTiePrefix: "स्मॉग बजट संदर्भ:",
     budgetReferenceLabel: "आपके 100 µg·h/m³ दैनिक संदर्भ का",
     inspectPrompt: "किसी भी घंटे का विवरण देखने के लिए चार्ट बिंदु पर टैप या होवर करें।",
@@ -217,11 +221,13 @@ export function AirTrendChart({
 
         {trends && trends.sourceStatus !== "unavailable" && (
           <span className="text-[11px] font-semibold text-[#527d6e]">
-            {trends.sourceStatus === "stale"
-              ? t.stale
-              : trends.sourceStatus === "cached"
-                ? t.cached
-                : t.live}
+            {trends.sourceStatus === "live (direct)"
+              ? t.liveDirect
+              : trends.sourceStatus === "stale"
+                ? t.stale
+                : trends.sourceStatus === "cached"
+                  ? t.cached
+                  : t.live}
           </span>
         )}
       </div>
@@ -288,7 +294,7 @@ export function AirTrendChart({
         </div>
       ) : isUnavailable || !chartGeometry ? (
         <div className="mt-4 flex items-center justify-between gap-3 rounded-xl border border-[#f0d9cf] bg-[#fdf6f3] p-4 text-[12px] text-[#8d4935]">
-          <span>{t.unavailable}</span>
+          <span>{trends?.reason === "rate_limited" ? t.rateLimited : t.unavailable}</span>
           <button
             type="button"
             onClick={onRetry}

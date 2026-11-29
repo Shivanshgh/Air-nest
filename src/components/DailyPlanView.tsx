@@ -78,6 +78,9 @@ const copy = {
     openGuide: "Read safety note",
     closeGuide: "Hide note",
     safetyFooter: "Effectiveness varies by product, room size, and ventilation. Follow manufacturer safety guidance.",
+    planUnavailable: "Daily plan could not be refreshed right now.",
+    planUnavailableSub: "Please retry generating today's household plan.",
+    retry: "Retry",
   },
   hi: {
     eyebrow: "दैनिक कार्य योजना व AI अंतर्दृष्टि",
@@ -118,6 +121,9 @@ const copy = {
     openGuide: "सुरक्षा नोट पढ़ें",
     closeGuide: "नोट छुपाएँ",
     safetyFooter: "प्रभावशीलता कमरे के आकार, वेंटिलेशन और उपकरण के उपयोग पर निर्भर करती है। निर्माता के सुरक्षा निर्देशों का पालन करें।",
+    planUnavailable: "अभी दैनिक योजना रीफ्रेश नहीं हो सकी।",
+    planUnavailableSub: "कृपया आज की घरेलू योजना पुनः लोड करने का प्रयास करें।",
+    retry: "पुनः प्रयास करें",
   },
 };
 
@@ -127,6 +133,8 @@ export function DailyPlanView({
   plan,
   smogBudget,
   loading,
+  planError = false,
+  onRetryPlan,
   guides,
   onCompleteAction,
 }: {
@@ -135,6 +143,8 @@ export function DailyPlanView({
   plan: DailyPlan | null;
   smogBudget: SmogBudget | null;
   loading: boolean;
+  planError?: boolean;
+  onRetryPlan?: () => void;
   guides: GuideItem[];
   onCompleteAction: (action: ActionRecommendation) => void;
 }) {
@@ -263,6 +273,27 @@ export function DailyPlanView({
 
       {subTab === "plan" ? (
         <>
+          {!loading && planError && (
+            <div
+              role="alert"
+              className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#f0d9cf] bg-[#fdf6f3] p-4 text-[13px] text-[#8d4935]"
+            >
+              <div>
+                <strong className="font-semibold">{t.planUnavailable}</strong>
+                <p className="mt-0.5 text-[12px] text-[#9b604e]">{t.planUnavailableSub}</p>
+              </div>
+              {onRetryPlan && (
+                <button
+                  type="button"
+                  onClick={onRetryPlan}
+                  className="min-h-[38px] rounded-xl border border-[#e7c7b9] bg-white px-3.5 py-1.5 text-[12px] font-semibold text-[#8d4935] hover:bg-[#fcf0eb]"
+                >
+                  {t.retry}
+                </button>
+              )}
+            </div>
+          )}
+
           {/* Progress Bar & Voice Control */}
           <section className="rounded-2xl border border-[#e4eae5] bg-white p-5 shadow-2xs">
             <div className="flex flex-wrap items-center justify-between gap-3">
